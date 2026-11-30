@@ -154,7 +154,7 @@ wordpress:
     registry: docker.io
     repository: bitnami/wordpress
     tag: latest
-    digest: sha256:549b3984a7cb1edbadb3050b251368bd47948a00042cfa6a88f3a2d4dce1a2c4
+    digest: sha256:aac916edf32d5e7c9b7e0d75f80e55fe5c87c27bdfe1967b703be8e838633f3d
 
   # Web層のデフォルトは1レプリカ(dev向け)。production は冗長化のため
   # 各サイトのfleet.yamlの targetCustomizations で replicaCount: 2 +
@@ -227,7 +227,7 @@ wordpress:
       registry: docker.io
       repository: bitnami/mariadb
       tag: latest
-      digest: sha256:687181819d6e3f04124a21aec1aeef1d8a5d6a924c0d8e8f0cf66b8f0ce15a7c
+      digest: sha256:fc2433a4a070678e0806ccde650a03a481375fc82c57c13bb6da4b5dbc789f59
     auth:
       database: bitnami_wordpress
       username: bn_wordpress
