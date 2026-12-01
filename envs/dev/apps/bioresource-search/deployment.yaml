@@ -45,7 +45,7 @@ spec:
       containers:
         # 検索API(GET /api/v1/search など)と管理API(/api/v1/admin/*)
         - name: api
-          image: ghcr.io/silver198545/bioresource-search:0.1.0-r0
+          image: ghcr.io/silver198545/bioresource-search:0.1.0-r1
           args: ["serve", "--host", "0.0.0.0", "--port", "8000"]
           ports:
             - name: http
@@ -90,7 +90,7 @@ spec:
         # (devでは定期実行しない。取込は管理画面から手動で始める。docs/manual-apps.md)。
         # 取込では knowledge.brc.riken.jp のSPARQLを大量に読む(全件で約44分)。
         - name: worker
-          image: ghcr.io/silver198545/bioresource-search:0.1.0-r0
+          image: ghcr.io/silver198545/bioresource-search:0.1.0-r1
           args: ["worker"]
           env:
             - name: ES_URL
@@ -138,7 +138,7 @@ spec:
         - name: ghcr-bioresource-search
       containers:
         - name: frontend
-          image: ghcr.io/silver198545/bioresource-search-frontend:0.1.0-r0
+          image: ghcr.io/silver198545/bioresource-search-frontend:0.1.0-r1
           ports:
             - name: http
               containerPort: 80
@@ -188,7 +188,7 @@ spec:
       terminationGracePeriodSeconds: 120
       containers:
         - name: es
-          image: ghcr.io/silver198545/bioresource-search-es:0.1.0-r0
+          image: ghcr.io/silver198545/bioresource-search-es:0.1.0-r1
           ports:
             - name: rest
               containerPort: 9200
