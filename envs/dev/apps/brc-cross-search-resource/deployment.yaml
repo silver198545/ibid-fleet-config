@@ -37,7 +37,7 @@ spec:
             # developmentモードでだけ /resource/dev/<name>/ として出る)とサジェストが呼ぶ(サジェストは末尾を
             # /suggest にしたものを使う)。設定JSONに書かれた旧サーバ(10.3.105.40:18000)より優先される。
             # 同じnamespace名・Service名で各環境のクラスタ内を指すので環境に依存しない
-            # (stagingや本番へ出すのはbioresource-searchを先にその環境へ出してから。docs/manual-apps.md)。
+            # (bioresource-searchの無い環境では使われない。docs/manual-apps.md)。
             - name: SEARCH_API_ENDPOINT
               value: "http://bioresource-search-api.bioresource-search.svc:8000/api/v1/search"
             # Pumaのworker数と、PumaWorkerKillerがworkerを再起動するメモリ上限(MB)。

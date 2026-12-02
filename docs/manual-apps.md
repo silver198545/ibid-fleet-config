@@ -490,7 +490,10 @@ devとproductionで同じNFSディレクトリを共有しているためコピ�
   `feature/search-api-list`をdevで確かめていた(取り込み元PR #12で`main`へマージ済み。ビルド元は`main`に戻した)。
   devの`deployment.yaml`で`SEARCH_API_ENDPOINT`にクラスタ内の検索APIを渡す。2026-12-02からresourceも同じ
   (`config/page_resource/dev/`の一覧が`/resource/dev/<name>/`として出る。サジェストも検索APIの`/suggest`を使う)。
-  - **stagingや本番へ出すのは、bioresource-searchを先にその環境へ出してから**。
+  - 検索APIを使うのは`dev/`の下のページだけで、stagingと本番(`RACK_ENV=production`)では出ない
+    (2026-12-02に取り込み元main 1b00047bで確認)。そのためxsearch・resourceはbioresource-searchの無い環境へも
+    昇格できる(`SEARCH_API_ENDPOINT`は使われない)。**`dev/`以外のページが検索APIを使うようになったら、
+    bioresource-searchを先にその環境へ出す**(取り込み元の`config/`で`"api"`を含む設定ファイルを探すと分かる)。
 
 - ソースは[d-usuda/brc-cross-search](https://github.com/d-usuda/brc-cross-search)の
   `main`ブランチ(Sinatra + Puma、DBなし。外部のSPARQLエンドポイント
