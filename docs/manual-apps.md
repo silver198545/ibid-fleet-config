@@ -484,14 +484,12 @@ devとproductionで同じNFSディレクトリを共有しているためコピ�
 
 ## brc-cross-search-xsearch / brc-cross-search-resource 固有のメモ
 
-- **2026-11-20から、xsearchだけ作業ブランチ`feature/search-api-list`をdevで確かめている**。
-  一覧の件数・並び順・絞り込み・統計グラフを検索API(bioresource-search、下記「bioresource-search 固有のメモ」)
-  から取るページ(`config/page_xsearch/dev/catalog_api/`、developmentモードでだけ`/xsearch/dev/catalog_api/`として出る)が入っている。
-  ビルド元は`build-brc-cross-search-xsearch-image.yaml`の`ref`と`update-app-image.sh`の`upstream_branch_for`で切り替えている
-  (resourceは`main`のまま)。devの`deployment.yaml`で`SEARCH_API_ENDPOINT`にクラスタ内の検索APIを渡す。
-  - **この間はxsearchをstaging・本番へ昇格しない**(本番は`main`のコミットのイメージのまま)。
-  - 取り込み元で`main`へマージされたら、両方を`main`に戻し、マージ後の`main`のコミットで`set-image`し直す。
-    stagingや本番へ出すのは、bioresource-searchを先にその環境へ出してから。
+- **xsearchは検索API(bioresource-search、下記「bioresource-search 固有のメモ」)を使う**。
+  一覧の件数・並び順・絞り込み・統計グラフを検索APIから取るページ(`config/page_xsearch/dev/catalog_api/`、
+  developmentモードでだけ`/xsearch/dev/catalog_api/`として出る)が入っている。2026-11-20〜12-02は作業ブランチ
+  `feature/search-api-list`をdevで確かめていた(取り込み元PR #12で`main`へマージ済み。ビルド元は`main`に戻した)。
+  devの`deployment.yaml`で`SEARCH_API_ENDPOINT`にクラスタ内の検索APIを渡す。
+  - **stagingや本番へ出すのは、bioresource-searchを先にその環境へ出してから**。
 
 - ソースは[d-usuda/brc-cross-search](https://github.com/d-usuda/brc-cross-search)の
   `main`ブランチ(Sinatra + Puma、DBなし。外部のSPARQLエンドポイント
@@ -724,7 +722,7 @@ devとproductionで同じNFSディレクトリを共有しているためコピ�
   `http://bioresource-search-api.bioresource-search.svc:8000/api/v1/search`を、
   brc-cross-search(xsearch)の環境変数`SEARCH_API_ENDPOINT`で渡す(本家の設定JSONに書かれた
   `10.3.105.40:18000`より優先される)。検索APIを使う一覧は brc-cross-search の
-  `feature/search-api-list`ブランチにある(2026-11-19時点で`main`には未マージ)。
+  `main`に入っている(2026-12-02に作業ブランチ`feature/search-api-list`をマージ)。
 - **本番に出す前に決めること**: 管理API(`/api/v1/admin/*`)と管理画面には認証が無い(本家の
   `docs/operations.md`)。devの`*.dev.ibid.lan`は内部名のためそのまま出しているが、stagingや本番では
   `ADMIN_API_ENABLED=false`にするか、管理画面をIngressに出さないかを決める。あわせて
