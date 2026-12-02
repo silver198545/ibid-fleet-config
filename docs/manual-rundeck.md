@@ -394,7 +394,10 @@ rd jobs load -p WordPressControl -f rundeck/jobs/wordpress.yaml --format yaml
 2. `src_ref` が空なら取り込み元ブランチの最新コミットを使う。現在の `images/<app>/SRC_REF` と同じなら
    イメージは更新せず、devの確認だけ行って終わる
 3. 違えば `set-image`: イメージPR → auto-merge → ビルド完了待ち → devの `deployment.yaml` を更新するPR →
-   auto-merge → devのrollout・WEB疎通(readinessProbeのpathで200か)の確認
+   auto-merge → Fleetの適用待ち → devのrollout・WEB疎通(readinessProbeのpathで200か)の確認。
+   **Fleetの適用待ち**(各パイプライン共通、2026-12-02から): `deployment/<app>` のイメージがGitのimage行と
+   一致するまで待つ(最大10分。超えたら警告を出して確認に進む)。イメージを変えない昇格では見分けられないので60秒待つ。
+   以前は一律60秒で、Fleetの反映が遅いと切り替わる前の古いPodを見て成功と出ることがあった
 4. (`persistent_data_dir_for` に登録したアプリのみ。`sync_prod_data=yes` のとき)本番の永続データをdevへコピー。
    **devの内容は上書きされる**。登録すると次の再生成でこのオプションが付く。現状は登録なし
    (sparqlistは2026-10-21から `repository/` をdevと本番で共有しているため外した)
@@ -413,7 +416,7 @@ rd jobs load -p WordPressControl -f rundeck/jobs/wordpress.yaml --format yaml
 1. mainを最新化
 2. devとstagingの `<app>` に差分があれば、promoteワークフロー(`kind=apps`、`to=staging`)で昇格PRを作り、
    auto-mergeを待つ(stagingはCODEOWNERSの対象外で承認不要)。差分が無ければ3.へ
-3. Fleetの適用を待って(60秒)、stagingのrollout・WEB疎通を確認する
+3. Fleetの適用を待って(下記)、stagingのrollout・WEB疎通を確認する
 4. **QA**(`scripts/qa.sh staging apps <app>`。[operations-flow.md](operations-flow.md)「QAゲート」)。
    結果はGitHubに記録され、本番PRの `qa-gate` がそれを見る
 
@@ -426,7 +429,7 @@ rd jobs load -p WordPressControl -f rundeck/jobs/wordpress.yaml --format yaml
    promoteワークフロー(`kind=apps`、`to=production`)で昇格PRを作り、CIを待つ
    (差分が無ければ4.へ。devにstagingで未確認の変更があれば注意を出す)
 3. **人がPRのdiffを見てマージするのを待つ**(イメージタグ以外のstagingの変更もすべて昇格対象になる)
-4. mainを取り込み、Fleetの適用を待って(60秒)、本番のrollout・WEB疎通を確認する
+4. mainを取り込み、Fleetの適用を待って(下記)、本番のrollout・WEB疎通を確認する
 
 ### 4-first-promote-prepare / 5-first-promote-finish(初回昇格)
 
