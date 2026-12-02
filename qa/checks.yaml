@@ -77,8 +77,10 @@ apps:
       json: true
       key: keyword
       min_items: 10000
+    # 0.1.0-r14(取り込み元main 1b00047b)から一覧のタイトルが「Search results for "<語>" | <サイト名>」になった
+    # (サイト名は取り込み元の config/page_xsearch/catalog.json)
     - path: /xsearch/catalog/list?__lang__=en&query=IL2
-      contains: ["Search result of bioresources in RIKEN BRC"]
+      contains: ["RIKEN BRC Bioresource Cross Search"]
       min_number: {pattern: 'num_solutions\\":(\d+)', min: 1}
 
   jmc-web:
