@@ -33,6 +33,13 @@ spec:
             # ドメイン全体を指定する(productionモードでは検査自体が無く効かない)。
             - name: PERMITTED_HOSTS
               value: ".ibid.lan"
+            # 検索API(bioresource-search)。設定JSONに api を書いた一覧(config/page_resource/dev/。
+            # developmentモードでだけ /resource/dev/<name>/ として出る)とサジェストが呼ぶ(サジェストは末尾を
+            # /suggest にしたものを使う)。設定JSONに書かれた旧サーバ(10.3.105.40:18000)より優先される。
+            # 同じnamespace名・Service名で各環境のクラスタ内を指すので環境に依存しない
+            # (stagingや本番へ出すのはbioresource-searchを先にその環境へ出してから。docs/manual-apps.md)。
+            - name: SEARCH_API_ENDPOINT
+              value: "http://bioresource-search-api.bioresource-search.svc:8000/api/v1/search"
             # Pumaのworker数と、PumaWorkerKillerがworkerを再起動するメモリ上限(MB)。
             # 上限はlimits.memoryと揃える(images/brc-cross-search-resource/puma.rb参照)。
             - name: WEB_CONCURRENCY

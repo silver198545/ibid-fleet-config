@@ -488,7 +488,8 @@ devとproductionで同じNFSディレクトリを共有しているためコピ�
   一覧の件数・並び順・絞り込み・統計グラフを検索APIから取るページ(`config/page_xsearch/dev/catalog_api/`、
   developmentモードでだけ`/xsearch/dev/catalog_api/`として出る)が入っている。2026-11-20〜12-02は作業ブランチ
   `feature/search-api-list`をdevで確かめていた(取り込み元PR #12で`main`へマージ済み。ビルド元は`main`に戻した)。
-  devの`deployment.yaml`で`SEARCH_API_ENDPOINT`にクラスタ内の検索APIを渡す。
+  devの`deployment.yaml`で`SEARCH_API_ENDPOINT`にクラスタ内の検索APIを渡す。2026-12-02からresourceも同じ
+  (`config/page_resource/dev/`の一覧が`/resource/dev/<name>/`として出る。サジェストも検索APIの`/suggest`を使う)。
   - **stagingや本番へ出すのは、bioresource-searchを先にその環境へ出してから**。
 
 - ソースは[d-usuda/brc-cross-search](https://github.com/d-usuda/brc-cross-search)の
