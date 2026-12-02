@@ -211,6 +211,49 @@ hostname_for_env() {
   echo "${APP}.$1.ibid.lan"
 }
 
+# Gitの envs/<env>/apps/<app> に書かれた、deployment/<app> のイメージ(最初のimage行)。
+# 環境によって別イメージを使うアプリ(例: productionのmetadatabase-v2-bioresource)は
+# overlays/<env>/deployment_patch.yaml の image 行を優先する。
+expected_image_for_env() {
+  local env="$1" dir="envs/$1/apps/${APP}" image="" patch
+  patch="${dir}/overlays/${env}/deployment_patch.yaml"
+  if [[ "$env" != "dev" && -f "$patch" ]]; then
+    image="$(awk '$1 == "image:" {print $2; exit}' "$patch" | tr -d '"')"
+  fi
+  [[ -n "$image" ]] || image="$(awk '$1 == "image:" {print $2; exit}' "${dir}/deployment.yaml" | tr -d '"')"
+  echo "$image"
+}
+
+# マージ後、Fleetがクラスタへ適用するのを待つ(確認が切り替わる前の古いPodを見て成功としないように)。
+# deployment/<app> のイメージがGitのimage行と一致するまで待つ(既定10分、FLEET_APPLY_WAIT_SECONDSで変更)。
+# 最初から一致している(イメージを変えない変更)ときは、適用を見分けられないので従来どおり60秒待つ。
+# 呼び出し前にmainをpull済みであること。
+wait_fleet_applied() {
+  local env="$1" ctx expected current waited=0 limit="${FLEET_APPLY_WAIT_SECONDS:-600}"
+  ctx="$(context_for_env "$env")"
+  expected="$(expected_image_for_env "$env")"
+  current="$(kubectl --context "$ctx" -n "$APP" get "deployment/${APP}" \
+    -o jsonpath='{.spec.template.spec.containers[*].image}' 2>/dev/null || true)"
+  if [[ -z "$expected" || " ${current} " == *" ${expected} "* ]]; then
+    echo "Fleetの適用を待っています(60秒)..."
+    sleep 60
+    return 0
+  fi
+  echo "Fleetの適用を待っています(deployment/${APP} のイメージが ${expected} になるまで。最大${limit}秒)..."
+  while [[ " ${current} " != *" ${expected} "* ]]; do
+    if (( waited >= limit )); then
+      echo "警告: ${limit}秒待ってもdeployment/${APP}のイメージが${expected}になりません(現在: ${current:-取得失敗})。" >&2
+      echo "FleetのGitRepo・Bundleの状態を確認してください(docs/manual-apps.md)。このまま確認に進みます。" >&2
+      return 0
+    fi
+    sleep 10
+    waited=$((waited + 10))
+    current="$(kubectl --context "$ctx" -n "$APP" get "deployment/${APP}" \
+      -o jsonpath='{.spec.template.spec.containers[*].image}' 2>/dev/null || true)"
+  done
+  echo "適用されました(${waited}秒): ${expected}"
+}
+
 # 昇格先の環境から昇格元を決める(本番へは必ずstagingを通す)
 from_env_for() {
   case "$1" in
@@ -362,9 +405,8 @@ cmd_deploy_dev() {
     "envs/${env}/apps/${APP}/deployment.yamlのイメージタグを${tag}に更新。マージ後${env}クラスタのFleetが自動適用します。"
   pr_automerge_and_wait "$PR_URL"
 
-  # Fleetがマージを検知して適用するまで少し待ってから確認する(GitRepoのポーリング間隔は既定15秒)。
-  echo "Fleetの適用を待っています(60秒)..."
-  sleep 60
+  # Fleetがマージを検知して適用するまで待ってから確認する(GitRepoのポーリング間隔は既定15秒)。
+  wait_fleet_applied "$env"
   if cmd_check "$env"; then
     echo ""
     echo "devで動作確認後、stagingへ昇格する: scripts/update-app-image.sh deploy-staging ${APP}"
@@ -457,8 +499,7 @@ cmd_deploy_staging() {
     esac
     git pull --ff-only origin main
     pr_unlock_repo
-    echo "Fleetの適用を待っています(60秒)..."
-    sleep 60
+    wait_fleet_applied staging
   fi
   pr_unlock_repo
   if ! cmd_check staging; then
@@ -503,8 +544,7 @@ cmd_release_production() {
     pr_lock_repo
     git pull --ff-only origin main
     pr_unlock_repo
-    echo "Fleetの適用を待っています(60秒)..."
-    sleep 60
+    wait_fleet_applied production
   fi
   cmd_check production
 }
@@ -765,8 +805,7 @@ EOF
   if [[ "$to_env" == staging ]]; then
     # stagingだけに触れるPRはCODEOWNERSの対象外。validateが通ればマージする
     pr_automerge_and_wait "$PR_URL"
-    echo "Fleetの適用を待っています(60秒)..."
-    sleep 60
+    wait_fleet_applied staging
     cmd_check staging || echo "stagingの確認に失敗しました。あとで再確認: scripts/update-app-image.sh check-staging ${APP}" >&2
     "$SCRIPT_DIR/qa.sh" staging apps "$APP" || echo "stagingのQAに通りませんでした。直したら再実行: scripts/qa.sh staging apps ${APP}" >&2
   fi
