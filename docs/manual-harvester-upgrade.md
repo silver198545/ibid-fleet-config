@@ -52,9 +52,26 @@ prod1のcontrol-plane 3台(ルートディスク40Gi×3)を、Harvesterのバッ
 NFSの空きが120GiB以上あることを先に確認する。動いたまま取るので、クラッシュ一貫性のバックアップになる。
 3台を同じ時刻に取り、全損したときに3台そろえて戻すための最後の手段とする。
 
+次のブロックは、まとめて貼り付けて実行する。`( set -euo pipefail … )`のサブシェルで動き、確認に失敗すると、そこで止まって
+`NG:`を表示する。**`NG:`が出たら、バックアップは取れていないので、原因を直すまで更新に進まない。**
+
 ```bash
 HV="kubectl --kubeconfig $HOME/.kube/harvester1-direct.yaml"
-for vm in $($HV -n harvester-public get vm -o name | grep prod1-pool1 | cut -d/ -f2); do
+(
+set -euo pipefail
+# 1. バックアップ先が、想定どおりのNFSで、正常に設定されていること
+target=$($HV get settings.harvesterhci.io backup-target -o jsonpath='{.value}')
+configured=$($HV get settings.harvesterhci.io backup-target -o jsonpath='{.status.conditions[?(@.type=="configured")].status}')
+echo "backup-target: $target (configured=$configured)"
+case "$target" in *'"type":"nfs"'*'nfs://192.168.1.1:/data/nfs/harvester'*) ;; *) echo "NG: backup-targetが想定のNFSではない"; exit 1;; esac
+[ "$configured" = True ] || { echo "NG: backup-targetがconfiguredになっていない"; exit 1; }
+# 2. 対象のVMが、ちょうど3台(prod1-pool1)であること
+vms=$($HV -n harvester-public get vm -o name | sed 's|.*/||' | grep '^prod1-pool1-' || true)
+n=$(printf '%s\n' "$vms" | grep -c . || true)
+echo "対象VM($n台): $vms"
+[ "$n" -eq 3 ] || { echo "NG: prod1-pool1のVMが3台ではない"; exit 1; }
+# 3. 3台分のVMBackupを作る
+for vm in $vms; do
 $HV apply -f - <<EOF
 apiVersion: harvesterhci.io/v1beta1
 kind: VirtualMachineBackup
@@ -69,7 +86,21 @@ spec:
     name: $vm
 EOF
 done
-$HV -n harvester-public get virtualmachinebackups.harvesterhci.io -w   # 3つともREADYTOUSEがtrueになるまで待つ
+# 4. 作った3つだけを見て、全部がreadyToUseになるまで待つ。エラーが出たら止める
+while :; do
+  ok=0
+  for vm in $vms; do
+    b=pre-hv191-$vm
+    err=$($HV -n harvester-public get virtualmachinebackups.harvesterhci.io "$b" -o jsonpath='{.status.error.message}')
+    [ -z "$err" ] || { echo "NG: $b: $err"; exit 1; }
+    [ "$($HV -n harvester-public get virtualmachinebackups.harvesterhci.io "$b" -o jsonpath='{.status.readyToUse}')" = true ] && ok=$((ok+1))
+  done
+  echo "$(date +%H:%M:%S) readyToUse: $ok/3"
+  [ "$ok" -eq 3 ] && break
+  sleep 30
+done
+echo "OK: prod1-pool1の3台のVMBackupができた"
+)
 ```
 
 更新が無事に終わり、1週間ほど問題が無ければ、このVMBackupは削除してよい。
@@ -119,10 +150,18 @@ metadata:
 spec:
   resourceSetName: rancher-resource-set-full
 EOF
-until kubectl --context local get backups.resources.cattle.io pre-harvester-191 \
-  -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' | grep -qE 'True|False'; do sleep 5; done
-kubectl --context local get backups.resources.cattle.io pre-harvester-191   # STATUSがCompletedであること。そうでなければ先へ進まない
+(
+while :; do
+  st=$(kubectl --context local get backups.resources.cattle.io pre-harvester-191 -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')
+  [ "$st" = True ] && { echo "OK: Rancherのバックアップが完了した"; break; }
+  [ "$st" = False ] && { echo "NG: Rancherのバックアップが失敗した"; kubectl --context local describe backups.resources.cattle.io pre-harvester-191 | tail -20; exit 1; }
+  sleep 5
+done
+)
+kubectl --context local get backups.resources.cattle.io pre-harvester-191
 ```
+
+`NG:`が出たら、原因を直してバックアップを取り直すまで、3-3.以降へ進まない。
 
 ### 3-3. HarvesterのLonghornの定期ジョブを止める
 
