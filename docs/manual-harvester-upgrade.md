@@ -28,7 +28,7 @@ Harvester(hrvest1〜4の4台)を、v1.8.2からv1.9.1へ上げる手順。実施
   止めるのは停止だけで、VMの入れ替えではないので、ゲストのLonghornのボリュームも消えない
   (入れ替えで消える問題は[manual-dr-troubleshooting.md](manual-dr-troubleshooting.md))。
 - 台数は2026-12-03に実際のクラスタで数えた値で、VMは全部で25台(dev1 10台、staging1 5台、prod1 10台)。
-  staging1の`quantity`は5。`manual-multi-env.md`などには「2026-11-20に6台へ増設」とあるが、実際とは合っていない。
+  staging1は、2026-11-20に6台へ増やした後、運用者の判断で5台へ減らしている(`quantity: 5`)。
   当日は3-4.の停止の後に、残ったのがprod1の10台だけであることを確認する。
 - stagingにWordPressのサイトが無い時期にやる(アプリは止めてよい)。
 - **prod1のcontrol-plane 3台は、前日までにHarvesterのVMBackupを取る**(2.)。prod1のetcdスナップショット
