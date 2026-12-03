@@ -91,6 +91,7 @@ WordPressの新規サイト作成・更新、自作アプリの新規展開・�
 | control-plane VMのディスクをSSDに限定(etcd遅延対策) | [docs/manual-harvester-etcd-ssd.md](docs/manual-harvester-etcd-ssd.md) |
 | ノードの時刻同期(chrony)とノードのUser Data | [docs/manual-node-ntp.md](docs/manual-node-ntp.md) |
 | Rancher管理サーバのDocker版→K3s+Helm移行、アップグレード、Rancherのバックアップ | [docs/manual-rancher-migration.md](docs/manual-rancher-migration.md) |
+| Harvesterのアップグレード(v1.8.2 → v1.9.1。更新中はdev1・staging1を止める) | [docs/manual-harvester-upgrade.md](docs/manual-harvester-upgrade.md) |
 
 障害対応・記録:
 
