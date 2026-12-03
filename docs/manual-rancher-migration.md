@@ -459,6 +459,14 @@ docker update --restart=unless-stopped "$RANCHER_CONTAINER"   # 2.-2.で記録�
    ```
 5. 6.と同じ確認をする。下流のagentの入れ替えに続いて、全ノードのsystem-agentの更新(ノードごとのJob)が
    10分ほど続く。`kubectl --context <cluster> -n cattle-system get plans.upgrade.cattle.io`がComplete=Trueになるまで見る。
+   **ログイン画面も必ず確かめる。** Rancherが再起動した直後に、SQLキャッシュへの取り込みが失敗したまま残ることがある
+   (2026-12-03に発生。下の実施記録)。このホストからはプロキシ経由で画面を開けない(外部nginxが接続元のIPで制限している)ので、
+   代わりにログイン前に返る設定の一覧を見る。
+   ```bash
+   curl -sk https://192.168.1.149/v1/management.cattle.io.settings | python3 -c 'import json,sys;print(len(json.load(sys.stdin)["data"]))'   # 12
+   ```
+   0件なら、Rancherを再起動する(`kubectl --context local -n cattle-system rollout restart deploy/rancher`。下流への影響は無い)。
+   あわせて、運用者がブラウザで`https://rancher.brc.riken.jp/dashboard/auth/login`を開き、パスワードの入力欄が出ることを確かめる。
 6. マイナー更新のときは、rancher-backupのchartもRancherの版に合うものへ上げる。
    合う版は`catalog.cattle.io/rancher-version`のannotationで分かる(2.15系なら110.x)。
    rootのhelmには`rancher-charts`リポジトリが登録されていないことがあるので、先に`repo add`する。
@@ -537,6 +545,7 @@ Harvester v1.8.2、K3s v1.35.4のまま。
 | 17:40〜17:41 | rancher-backupを109.0.9から110.0.4+up11.0.5へ更新し、`Backup/post-upgrade-2153`がCompletedになることを確認 |
 | 17:48 | Fleetは`ibid-dev` 60/60、`ibid-staging` 21/21。`ibid-production`はprod1のGrafanaだけNotReady(下記) |
 | 17:49 | prod1のGrafanaが自然に1/1へ戻り、`ibid-production`も58/58 |
+| 22:48 | ログイン画面にパスワードの入力欄が出ないと運用者から連絡があり(下記)、Rancherを再起動した。約1分で復旧し、下流への影響は無かった |
 
 - 更新前後で3クラスタのPodの再起動回数を比べ、WordPress・アプリを含めて**再起動したPodは無かった**。
 - 2.15.3の既知の問題 #57078(インポートしたクラスタが、切断中の登録トークンのローテーション後に再接続できない)は起きなかった。
@@ -547,6 +556,17 @@ Harvester v1.8.2、K3s v1.35.4のまま。
 - rootのhelmに`rancher-charts`リポジトリが登録されていなかったため、rancher-backupの`helm upgrade`が最初は
   `repo rancher-charts not found`で何もせずに終わった。`repo add`してからやり直した(手順6.に反映済み)。
 - Harvester UI拡張は1.8.2のまま(Harvester v1.9.1へ上げるときに1.9系へ上げる)。
+- **ログイン画面にパスワードの入力欄が出なくなっていた**(運用者が22時台に気づいた)。原因は次のとおり。
+  - ブラウザのコンソールには`Error in fetch(): TypeError: Cannot read properties of undefined (reading 'value') at loadInitialSettings (login.vue)`が出ていた。
+  - ログイン画面は、ログイン前に`/v1/management.cattle.io.settings`から`ui-pl`などを読む。その一覧が**0件**で返り、`ui-pl`が見つからずに処理が止まっていた。
+    `/v3/settings/ui-pl`なら個別に取れたし、`cattle-unauthenticated`のRBAC(12個の設定への`get`)にも問題は無かった。
+  - 更新直後の17:39に、Rancherのログに`Error in Store.Replace for type management.cattle.io_v3_Setting: ... database is locked (5) (SQLITE_BUSY)`が出ていた。
+    2.15から一覧は常にSQLキャッシュ(`ui-sql-cache`)を通る。Settingの取り込みがDBのロックで失敗し、空のまま残っていた。
+  - Rancherを再起動すると、一覧は12件に戻り、ログインできるようになった。
+  - 更新後の確認では、プロキシ経由のログインを確かめていなかった。手順5.に、ログイン前の一覧の件数の確認を加えた。
+  - 最初は、2.15のログイン画面が新しい`/v1-public/authproviders`を使うので、外部nginxがそのパスを転送していないのではないかと疑った。
+    しかし、原因はキャッシュのほうだった。このホストからプロキシ経由ではどのパスも403になる(外部nginxの接続元IPの制限)ので、
+    プロキシ経由で何かを確かめるときは運用者のブラウザで見る。
 - **Harvesterをv1.9.1へ上げるまでは、Rancher 2.15とHarvester v1.8.2という、サポートマトリクスに無い組み合わせになっている。**
   Harvesterの更新の計画は[roadmap.md](roadmap.md)の「Harvester v1.9.1への更新」。
 

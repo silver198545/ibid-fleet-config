@@ -252,6 +252,9 @@ $P1 get nodes
    ```
 4. 次を確認する。
    - Rancherで4クラスタがActiveになっている
+   - Harvesterの更新ではHarvester側のRancher(組み込み)も入れ替わる。HarvesterのUIにログインできることを、ブラウザで確かめる。
+     外部のRancher(`https://rancher.brc.riken.jp`)のログイン画面にパスワードの入力欄が出ることも確かめる。2026-12-03に、Rancherの更新の後で
+     入力欄が出なくなったことがある([manual-rancher-migration.md](manual-rancher-migration.md) 8.の実施記録)
    - Fleetが3つとも全部Readyになっている(`kubectl --context local -n fleet-default get gitrepo`)
    - dev1のLonghornのボリュームが全部attached/healthyになっている(止める前にdetachedだったものが消えていない)
    - prod1で、WordPressとアプリのPodが3-2.の記録と比べて異常になっていない
