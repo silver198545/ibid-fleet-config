@@ -461,11 +461,16 @@ docker update --restart=unless-stopped "$RANCHER_CONTAINER"   # 2.-2.で記録�
    10分ほど続く。`kubectl --context <cluster> -n cattle-system get plans.upgrade.cattle.io`がComplete=Trueになるまで見る。
    **ログイン画面も必ず確かめる。** Rancherが再起動した直後に、SQLキャッシュへの取り込みが失敗したまま残ることがある
    (2026-12-03に発生。下の実施記録)。このホストからはプロキシ経由で画面を開けない(外部nginxが接続元のIPで制限している)ので、
-   代わりにログイン前に返る設定の一覧を見る。
+   代わりにログイン前に返る設定の一覧を見る。ログイン画面が読む`first-login`・`ui-pl`・`ui-brand`の3つがそろっていること
+   (2026-12-03時点では全部で12件)。
    ```bash
-   curl -sk https://192.168.1.149/v1/management.cattle.io.settings | python3 -c 'import json,sys;print(len(json.load(sys.stdin)["data"]))'   # 12
+   curl -sk https://192.168.1.149/v1/management.cattle.io.settings | python3 -c '
+   import json,sys
+   ids={x["id"] for x in json.load(sys.stdin)["data"]}
+   miss={"first-login","ui-pl","ui-brand"}-ids
+   print(f"{len(ids)}件", "OK" if not miss else "NG: 欠けている設定 "+",".join(sorted(miss)))'
    ```
-   0件なら、Rancherを再起動する(`kubectl --context local -n cattle-system rollout restart deploy/rancher`。下流への影響は無い)。
+   `NG`なら、Rancherを再起動する(`kubectl --context local -n cattle-system rollout restart deploy/rancher`。下流への影響は無い)。
    あわせて、運用者がブラウザで`https://rancher.brc.riken.jp/dashboard/auth/login`を開き、パスワードの入力欄が出ることを確かめる。
 6. マイナー更新のときは、rancher-backupのchartもRancherの版に合うものへ上げる。
    合う版は`catalog.cattle.io/rancher-version`のannotationで分かる(2.15系なら110.x)。
