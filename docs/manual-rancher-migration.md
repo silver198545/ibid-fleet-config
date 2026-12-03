@@ -6,7 +6,7 @@ Rancher管理サーバ(`rancher.ibid.lan` / `192.168.1.149`)は、2026-10-13ま�
 本書は、**同じホスト上で単一ノードのK3sに移し、RancherをHelmで管理する**ための手順をまとめる。
 
 **2026-10-13に移行済み。** 今はこのホストのK3s(v1.35.4+k3s1)上で、Helmリリース`rancher`
-(v2.14.3。2.14.1で移行し、同日に2.14.2、2026-11-06に2.14.3へ更新)として動いている。
+(v2.15.3。2.14.1で移行し、同日に2.14.2、2026-11-06に2.14.3、2026-12-03に2.15.3へ更新)として動いている。
 移行の記録は[11. 実施記録](#11-実施記録2026-10-13)、更新の記録は[8.](#8-フェーズ3-アップグレード例-2141--2142)。
 今後のアップグレードは[8.](#8-フェーズ3-アップグレード例-2141--2142)、日常の運用は[9.](#9-移行後の運用)を見る。
 
@@ -436,9 +436,15 @@ docker update --restart=unless-stopped "$RANCHER_CONTAINER"   # 2.-2.で記録�
 
 ## 8. フェーズ3: アップグレード(例: 2.14.1 → 2.14.2)
 
-1. [Harvesterのサポートマトリクス](https://www.suse.com/suse-harvester/support-matrix/all-supported-versions/harvester-v1-8-x/)で、
-   アップグレード先の版がHarvester v1.8.xに対応しているかを確認する(Harvester v1.8.xはRancher v2.14系のみ。
-   2.15系には上げられない)。マイナーバージョンは1つずつ上げる。
+1. Harvesterのサポートマトリクス([v1.8.x](https://www.suse.com/suse-harvester/support-matrix/all-supported-versions/harvester-v1-8-x/)・
+   [v1.9.x](https://www.suse.com/suse-harvester/support-matrix/all-supported-versions/harvester-v1-9-x/))で、
+   アップグレード先の版が今のHarvesterに対応しているかを確認する(v1.8.xはRancher v2.14系、v1.9.xはv2.15系)。
+   **Harvesterのマイナー更新は「先にRancherを対応する版へ上げ、その後でHarvesterを上げる」順番**なので、
+   Rancherのマイナー更新の直後はHarvesterが1つ古い組み合わせになる。この状態は長く続けず、Harvesterも続けて上げる。
+   マイナーバージョンは1つずつ上げる。あわせて[Rancherのサポートマトリクス](https://www.suse.com/suse-rancher/support-matrix/all-supported-versions/)で、
+   local(K3s)と下流(RKE2)の版が範囲に入っていることも確認する。
+   コミュニティ版の`rancher-stable`には各マイナーの一部のパッチだけが出る(GitHubにある新しいパッチはPrime向けのことがある)。
+   出ている版は`curl -s https://releases.rancher.com/server-charts/stable/index.yaml | grep -E '^\s+version:'`で見る。
 2. **ホストのディスクの空きを確認する**(`df -h /`)。目安は15GB以上。新しいイメージ(約0.9GB)の取り込みと、
    起動直後のRancherが使うephemeral-storage(約2.5GB)で使用率が上がり、kubeletの退避閾値(空き約3.1GB)を
    下回ると、Rancher Podが退避されて止まる(2026-11-06に発生。下の実施記録)。
@@ -451,8 +457,21 @@ docker update --restart=unless-stopped "$RANCHER_CONTAINER"   # 2.-2.で記録�
    $H upgrade rancher rancher-stable/rancher -n cattle-system --version "$VERSION" -f ~/rancher-migration/rancher-values.yaml
    $K -n cattle-system rollout status deploy/rancher --timeout=15m
    ```
-5. 6.と同じ確認をする。rancher-backupのchartも、Rancherの版に合うものへ上げる。
-6. 失敗したときは、`helm rollback rancher -n cattle-system`で戻す。Rancherのデータ(CRD・settings)まで戻す
+5. 6.と同じ確認をする。下流のagentの入れ替えに続いて、全ノードのsystem-agentの更新(ノードごとのJob)が
+   10分ほど続く。`kubectl --context <cluster> -n cattle-system get plans.upgrade.cattle.io`がComplete=Trueになるまで見る。
+6. マイナー更新のときは、rancher-backupのchartもRancherの版に合うものへ上げる。
+   合う版は`catalog.cattle.io/rancher-version`のannotationで分かる(2.15系なら110.x)。
+   rootのhelmには`rancher-charts`リポジトリが登録されていないことがあるので、先に`repo add`する。
+   ```bash
+   BVER=110.0.4+up11.0.5   # 例
+   $H get values rancher-backup -n cattle-resources-system -o yaml > ~/rancher-migration/rancher-backup-values.yaml   # persistence(local-path、10Gi)
+   $H repo add rancher-charts https://charts.rancher.io; $H repo update rancher-charts
+   $H upgrade rancher-backup-crd rancher-charts/rancher-backup-crd -n cattle-resources-system --version "$BVER"
+   $H upgrade rancher-backup rancher-charts/rancher-backup -n cattle-resources-system --version "$BVER" -f ~/rancher-migration/rancher-backup-values.yaml
+   $H list -n cattle-resources-system   # 2つとも$BVERになっていること
+   ```
+   上げた後に一回限りの`Backup`を取り、Completedになることを確認する。
+7. 失敗したときは、`helm rollback rancher -n cattle-system`で戻す。Rancherのデータ(CRD・settings)まで戻す
    必要がある場合は、3.のバックアップを使い、公式の「Rollback」手順に従う。
 
 ### 実施記録: 2.14.1 → 2.14.2(2026-10-13)
@@ -493,6 +512,43 @@ Harvester v1.8.2、K3s v1.35.4のまま。
   prod1で再起動したのはシステム系のPod(fleet-agent、cattle-cluster-agent、rancher-webhook、kube-proxy)だけで、
   WordPressやアプリのコンテナは再起動しなかった。
 - rancher-backupのchartは109.0.9のまま。`rancher-charts`(release-v2.14)には109.0.10+up10.0.11が出ている。
+
+### 実施記録: 2.14.3 → 2.15.3(2026-12-03)
+
+上げた理由は、Harvester v1.8のEOM(2026-12-29)が近く、Harvester v1.9へ上げるには先にRancherを2.15へ上げる必要があること。
+2.14系は`rancher-stable`に2.14.3より新しい版が無かった(2.14.4以降はPrime向け)。2.15.4もGitHubにはあるが`rancher-stable`には無く、
+`rancher-stable`の2.15系で最新の2.15.3にした(Harvester v1.9.1に組み込まれているRancherと同じ版)。K3s v1.35.4、下流RKE2 v1.35.9、Harvester v1.8.2のまま。
+
+事前の確認(すべて問題なし):
+- サポートマトリクス: local(K3s v1.35)・下流(RKE2 v1.35)とも2.15.3の範囲内(v1.34〜v1.36)
+- 2.15.0で必須になったAPI Aggregation Layer: localで動いている(`v1.ext.cattle.io`がAvailable)
+- 2.15.2のFleetの変更(`downstreamResources`がServiceAccountのRBACで制限される): このリポジトリは`serviceAccount`も`downstreamResources`も使っていない
+- 2.15.0の古いアプリchartの削除: rancher-monitoring・longhornは109系(期間内)
+- 2.15.0のEmber版ノードドライバUIの廃止: 該当はlinodeドライバだけ(未使用)。更新後に無効化した
+- ディスクの空き132GB
+
+| 時刻(JST) | 内容 |
+|---|---|
+| 17:30 | `Backup/pre-upgrade-2153`を取得 |
+| 17:31〜17:32 | `helm upgrade`(`--version 2.15.3`、`-f`で今のvalues)。v2.15.3のPodが起動。server-url・CA・サーバ証明書は変わらず |
+| 17:34〜17:37 | 下流のcattle-cluster-agentがv2.15.3へ入れ替わる(4クラスタとも)。入れ替わりの瞬間だけagentに`400 cluster not found`が出て、すぐ再接続 |
+| 17:38 | local側でFleet 0.16.3(chart 110.0.3)、rancher-webhook 0.11.4へ更新される |
+| 17:38〜17:48 | 下流全ノードのsystem-agentがv0.15.3へ更新され、dev1・prod1のノードのkubeletが1台ずつ再起動(NotReadyは十数秒〜約2分) |
+| 17:40〜17:41 | rancher-backupを109.0.9から110.0.4+up11.0.5へ更新し、`Backup/post-upgrade-2153`がCompletedになることを確認 |
+| 17:48 | Fleetは`ibid-dev` 60/60、`ibid-staging` 21/21。`ibid-production`はprod1のGrafanaだけNotReady(下記) |
+| 17:49 | prod1のGrafanaが自然に1/1へ戻り、`ibid-production`も58/58 |
+
+- 更新前後で3クラスタのPodの再起動回数を比べ、WordPress・アプリを含めて**再起動したPodは無かった**。
+- 2.15.3の既知の問題 #57078(インポートしたクラスタが、切断中の登録トークンのローテーション後に再接続できない)は起きなかった。
+  起きた場合は、Rancher UIに表示される登録コマンドを下流で再実行する。
+- prod1のGrafanaが、kubeletの再起動の後にreadinessで失敗し続けた。内部DB(SQLite)の`database is locked`によるもので、
+  更新前から起きていた(22日間でreadinessの失敗が276回)。kubeletの再起動とUIからのダッシュボード表示が重なって長引いたもので、
+  約10分で自然に戻った。
+- rootのhelmに`rancher-charts`リポジトリが登録されていなかったため、rancher-backupの`helm upgrade`が最初は
+  `repo rancher-charts not found`で何もせずに終わった。`repo add`してからやり直した(手順6.に反映済み)。
+- Harvester UI拡張は1.8.2のまま(Harvester v1.9.1へ上げるときに1.9系へ上げる)。
+- **Harvesterをv1.9.1へ上げるまでは、Rancher 2.15とHarvester v1.8.2という、サポートマトリクスに無い組み合わせになっている。**
+  Harvesterの更新の計画は[roadmap.md](roadmap.md)の「Harvester v1.9.1への更新」。
 
 K3s自体の更新は、Rancherの更新とは別の日に、
 Rancherのサポートマトリクスに載っているK3sの版へ上げる(`INSTALL_K3S_VERSION`を指定してインストールスクリプトを再実行する)。
