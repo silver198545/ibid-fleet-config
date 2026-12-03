@@ -587,8 +587,9 @@ dev1のリハーサルサイト(`<site>-rh`)はstagingで置き換えた。
 
 - **役割**: 本番へ出す前の本番データでの確認。確認中のサイト・アプリだけを一時的に置き、本番へ昇格したら消す。
   本番へは必ずstagingを通す(promoteワークフローの本番への昇格元はstaging)
-- **staging1**: 3台(control-plane/etcd/worker兼任、4CPU・8GiB・60GB、SSDイメージ、anti-affinity)。
-  2026-11-20にノード数を倍(6台)にし、WordPressの同時サイト数の上限を4から8へ上げた。2026-11-20に倍の6台へ増設(WordPressの同時8サイト化のため)。
+- **staging1**: 5台(作成時は3台。control-plane/etcd/worker兼任、4CPU・8GiB・60GB、SSDイメージ、anti-affinity)。
+  2026-11-20にノード数を倍(6台)にし、WordPressの同時サイト数の上限を4から8へ上げた。その後、運用者の判断で5台へ減らした
+  (2026-12-03時点で5台。ノードプール`pool1`の`quantity: 5`)。
   クラスタID `c-m-qqhsg9c2`、IPPool `pool2`(`.50-.60`、Traefikは `192.168.1.50`)、DNS `*.staging.ibid.lan`
 - **infraは軽量版**: Longhornを置かない。StorageClassは`reclaimPolicy: Delete`(NFS上は `wordpress|apps|backup/staging/`)。
   監視はPrometheusを短期保存(3日)・小メモリにしたもの。infraだけでノードのメモリを43〜59%使うため、
