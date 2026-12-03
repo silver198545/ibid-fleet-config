@@ -21,7 +21,8 @@
   Webhook Secretのマウント待ち → monitoringがReadyにならない → Secretが
   適用されない、という相互待ちのデッドロックになる。
 - チャートversionは全バンドルでLonghornと同じRancherマイナー系列
-  (現在は109.x = Rancher 2.14)に合わせる。
+  (現在は109.x = Rancher 2.14)に合わせる。Rancherは2026-12-03に2.15へ上げたので、
+  次にチャートを更新するときは110.x(Rancher 2.15用)へ、Longhornと揃えて上げる。
 
 ## 初期導入(環境ごと)
 
