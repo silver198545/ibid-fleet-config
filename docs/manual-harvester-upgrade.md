@@ -27,7 +27,15 @@ Harvester(hrvest1〜4の4台)を、v1.8.2からv1.9.1へ上げる手順。実施
 - VMを止めても、Rancherが作り直すことはない。全ノードプールで`unhealthyNodeTimeout: 0s`(無効)で、MachineHealthCheckも無い。
   止めるのは停止だけで、VMの入れ替えではないので、ゲストのLonghornのボリュームも消えない
   (入れ替えで消える問題は[manual-dr-troubleshooting.md](manual-dr-troubleshooting.md))。
+- 台数は2026-12-03に実際のクラスタで数えた値で、VMは全部で25台(dev1 10台、staging1 5台、prod1 10台)。
+  staging1は、2026-11-20に6台へ増やした後、運用者の判断で5台へ減らしている(`quantity: 5`)。
+  当日は3-4.の停止の後に、残ったのがprod1の10台だけであることを確認する。
 - stagingにWordPressのサイトが無い時期にやる(アプリは止めてよい)。
+- **prod1のcontrol-plane 3台は、前日までにHarvesterのVMBackupを取る**(2.)。prod1のetcdスナップショット
+  (5時間ごと、5世代)はローカル保存(`file:///var/lib/rancher/rke2/server/db/snapshots/`)で、各VMのディスクの中にしか無い。
+  更新の失敗でVMのディスクを失うと、スナップショットも一緒に失う。ゲストクラスタを作り直す手順
+  ([manual-multi-env.md](manual-multi-env.md) 8.)は、クラスタ全損からの演習をまだしていない。
+  WordPressのデータは日次バックアップ(NFS)、アプリのデータはNFSにあり、こちらはVMを失っても残る。
 - 本番(prod1)は動かしたまま。ホストが再起動するたびに、VMのライブマイグレーションと、HarvesterのロードバランサのIP
   (本番サイトの入口)の移動で、短い瞬断が起きることがある。
 
@@ -36,6 +44,66 @@ Harvester(hrvest1〜4の4台)を、v1.8.2からv1.9.1へ上げる手順。実施
 - [ ] devのWordPressの管理者(`wpadmins`)とアプリの利用者に、当日の夕方から夜にかけてdevが使えなくなることを連絡する
 - [ ] pre-checkスクリプトを一度実行して、止める必要のある問題が無いかを見る(3-1.)。当日も、VMを止めた後にもう一度実行する
 - [ ] 前日夜の本番WordPressの日次バックアップ(03:00 JST、35本)が成功していること
+- [ ] prod1のcontrol-plane 3台のVMBackupを取る(下の2-1.)
+
+### 2-1. prod1のcontrol-planeのVMBackup
+
+prod1のcontrol-plane 3台(ルートディスク40Gi×3)を、Harvesterのバックアップ先(NFS `192.168.1.1:/data/nfs/harvester`)へ取る。
+NFSの空きが120GiB以上あることを先に確認する。動いたまま取るので、クラッシュ一貫性のバックアップになる。
+3台を同じ時刻に取り、全損したときに3台そろえて戻すための最後の手段とする。
+
+次のブロックは、まとめて貼り付けて実行する。`( set -euo pipefail … )`のサブシェルで動き、確認に失敗すると、そこで止まって
+`NG:`を表示する。**`NG:`が出たら、バックアップは取れていないので、原因を直すまで更新に進まない。**
+
+```bash
+HV="kubectl --kubeconfig $HOME/.kube/harvester1-direct.yaml"
+(
+set -euo pipefail
+# 1. バックアップ先が、想定どおりのNFSで、正常に設定されていること
+target=$($HV get settings.harvesterhci.io backup-target -o jsonpath='{.value}')
+configured=$($HV get settings.harvesterhci.io backup-target -o jsonpath='{.status.conditions[?(@.type=="configured")].status}')
+echo "backup-target: $target (configured=$configured)"
+case "$target" in *'"type":"nfs"'*'nfs://192.168.1.1:/data/nfs/harvester'*) ;; *) echo "NG: backup-targetが想定のNFSではない"; exit 1;; esac
+[ "$configured" = True ] || { echo "NG: backup-targetがconfiguredになっていない"; exit 1; }
+# 2. 対象のVMが、ちょうど3台(prod1-pool1)であること
+vms=$($HV -n harvester-public get vm -o name | sed 's|.*/||' | grep '^prod1-pool1-' || true)
+n=$(printf '%s\n' "$vms" | grep -c . || true)
+echo "対象VM($n台): $vms"
+[ "$n" -eq 3 ] || { echo "NG: prod1-pool1のVMが3台ではない"; exit 1; }
+# 3. 3台分のVMBackupを作る
+for vm in $vms; do
+$HV apply -f - <<EOF
+apiVersion: harvesterhci.io/v1beta1
+kind: VirtualMachineBackup
+metadata:
+  name: pre-hv191-$vm
+  namespace: harvester-public
+spec:
+  type: backup
+  source:
+    apiGroup: kubevirt.io
+    kind: VirtualMachine
+    name: $vm
+EOF
+done
+# 4. 作った3つだけを見て、全部がreadyToUseになるまで待つ。エラーが出たら止める
+while :; do
+  ok=0
+  for vm in $vms; do
+    b=pre-hv191-$vm
+    err=$($HV -n harvester-public get virtualmachinebackups.harvesterhci.io "$b" -o jsonpath='{.status.error.message}')
+    [ -z "$err" ] || { echo "NG: $b: $err"; exit 1; }
+    [ "$($HV -n harvester-public get virtualmachinebackups.harvesterhci.io "$b" -o jsonpath='{.status.readyToUse}')" = true ] && ok=$((ok+1))
+  done
+  echo "$(date +%H:%M:%S) readyToUse: $ok/3"
+  [ "$ok" -eq 3 ] && break
+  sleep 30
+done
+echo "OK: prod1-pool1の3台のVMBackupができた"
+)
+```
+
+更新が無事に終わり、1週間ほど問題が無ければ、このVMBackupは削除してよい。
 
 ## 3. 当日の手順
 
@@ -53,7 +121,9 @@ hrvest2〜4のどれか(control-plane)にSSHする。
 
 ```bash
 sudo -i
-curl -fsSLO https://raw.githubusercontent.com/harvester/upgrade-helpers/main/pre-check/v1.x/check.sh
+# 2026-12-03に中身を確認したコミットに固定する(mainの最新を取らない)
+curl -fsSLO https://raw.githubusercontent.com/harvester/upgrade-helpers/0c7ca60f8cc068044a6c510731cf6fd261701260/pre-check/v1.x/check.sh
+echo "7eae42892a5dce5cfbd6ad5f3cd6511fc36c48c171abaa9321c6d78dcbbd54e2  check.sh" | sha256sum -c -   # check.sh: OKであること
 bash check.sh -t v1.9.1 -l /tmp/pre-check.log
 ```
 
@@ -80,8 +150,18 @@ metadata:
 spec:
   resourceSetName: rancher-resource-set-full
 EOF
-kubectl --context local get backups.resources.cattle.io pre-harvester-191   # Completedになること
+(
+while :; do
+  st=$(kubectl --context local get backups.resources.cattle.io pre-harvester-191 -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')
+  [ "$st" = True ] && { echo "OK: Rancherのバックアップが完了した"; break; }
+  [ "$st" = False ] && { echo "NG: Rancherのバックアップが失敗した"; kubectl --context local describe backups.resources.cattle.io pre-harvester-191 | tail -20; exit 1; }
+  sleep 5
+done
+)
+kubectl --context local get backups.resources.cattle.io pre-harvester-191
 ```
+
+`NG:`が出たら、原因を直してバックアップを取り直すまで、3-3.以降へ進まない。
 
 ### 3-3. HarvesterのLonghornの定期ジョブを止める
 
@@ -138,6 +218,14 @@ $P1 get nodes
 - **移行が終わらないときは**、そのノードの`pre-drain` Jobのログを見る
   (`$HV -n harvester-system logs jobs/<upgrade名>-pre-drain-<node>`)。v1.9.1では、移せなかったVMは止められずに
   更新が待ち状態になる(タイムアウトは無い)。原因を直すか、そのVMを手で止めれば進む。
+  待っている間、prod1はそのまま動き続けるので、急いで止める必要は無い。
+  **止まっているのがprod1のVMなら、止めるかどうかは運用責任者が判断する**(作業者がその場の判断で止めない)。
+  止めたときの影響は次のとおり。
+  - **worker(`prod1-pool2-*`)の場合**: そのノードのPodが別のノードへ移る。WordPressは2レプリカなので、片方が残る。
+    1レプリカのアプリ(metadatabase-v2など)と、`harvester`のRWOボリュームを使うMariaDBは、付け替えのため数分止まる
+  - **control-plane(`prod1-pool1-*`)の場合**: etcdが3台中2台になる。同時に止めてよいのは1台だけ。
+    2台目が止まりそうになったら、そこで更新を待たせたまま止めない
+  - 判断に迷うときは、更新を待たせたまま原因を調べる。止めたVMは、更新が終わったら手で起動する
 - **「Pre-drained」のまま進まないときは**、公式の「Upgrade is Stuck in the "Pre-drained" State」を見る(Longhornの
   instance-managerのPDB)。
 - **「Images preloaded」のまま進まないときは**、公式の既知の問題3を見る(#11543。v1.9.1でも未修正)。
