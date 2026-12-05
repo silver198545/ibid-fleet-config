@@ -37,7 +37,8 @@ helm:
       create: true
     configuration:
       period: 1h
-      # dev1: 月〜金の7:00〜9:00(JST)。WordPressのバックアップ(12:00)・Longhornのバックアップ(2:00)と重ならない。
+      # dev1: 月〜金の7:00〜9:00(JST)。WordPressのバックアップ(3:00 JST、charts/ibid-wordpress/values.yaml)・
+      # Longhornのバックアップ(2:00 JST)と重ならない。
       timeZone: Asia/Tokyo
       rebootDays: [mo, tu, we, th, fr]
       startTime: "7:00"
