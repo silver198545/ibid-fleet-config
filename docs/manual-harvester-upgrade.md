@@ -198,6 +198,9 @@ $HV -n harvester-public get vmi -o wide   # prod1の10台だけが残ること
 
 止めた後に、pre-checkスクリプト(3-1.)をもう一度実行する。
 
+kuredを入れているクラスタは、更新の間kuredを止める(ロックを手で取る。[manual-kured.md](manual-kured.md)の
+「一時的に止める」)。更新が終わって3-7.の確認が済んだら、ロックを外す。
+
 ### 3-5. 更新を始める
 
 1. HarvesterのUI(ダッシュボード)を開き、**Upgrade**ボタンからv1.9.1を選ぶ。

@@ -1,0 +1,57 @@
+# kured(Kubernetes Reboot Daemon): 自動更新でカーネル等が入り /var/run/reboot-required が
+# できたノードを、決めた時間帯に1台ずつ drain → 再起動 → uncordon する。
+# 新しいカーネルを予定外の再起動(障害・Harvester更新)で初めて有効にしないための仕組み。
+# 設計・時間帯・止める条件・運用は docs/manual-kured.md。
+defaultNamespace: kube-system
+targetNamespace: kube-system
+
+# infraバンドルの方針に合わせ、バンドル削除でリソースを消さない。
+keepResources: true
+
+# ServiceMonitor(metrics.create)のCRDが先に必要。
+dependsOn:
+  - name: ibid-dev-envs-dev-infra-monitoring-crd
+
+helm:
+  releaseName: kured
+  chart: kured
+  repo: https://kubereboot.github.io/charts
+  version: 6.1.0
+  values:
+    # control-planeとetcdのノードも再起動の対象にする(チャートの既定はcontrol-planeのNoScheduleだけ)。
+    tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+      - key: node-role.kubernetes.io/etcd
+        operator: Exists
+        effect: NoExecute
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+    # kured_reboot_required を取り込む(NodeRebootRequiredStaleアラートに使う)。
+    metrics:
+      create: true
+    configuration:
+      period: 1h
+      # dev1: 月〜金の7:00〜9:00(JST)。WordPressのバックアップ(12:00)・Longhornのバックアップ(2:00)と重ならない。
+      timeZone: Asia/Tokyo
+      rebootDays: [mo, tu, we, th, fr]
+      startTime: "7:00"
+      endTime: "9:00"
+      # 同時に再起動するのはクラスタで1台だけ。前のノードが戻らないとロックが外れず、次へ進まない
+      # (lockTtlは付けない=止まったら人が見る)。
+      concurrency: 1
+      # drainが30分で終わらなければ、その回は再起動せずuncordonする(強制再起動はしない)。
+      drainTimeout: 30m
+      # 次のアラートが鳴っている間は再起動しない。dev1ではWatchdog・CPUThrottlingHigh等が常に鳴っているので、
+      # 「何か鳴っていたら止める」ではなく、ここに挙げたものだけで止める(match-only + firing-only)。
+      prometheusUrl: http://rancher-monitoring-prometheus.cattle-monitoring-system.svc:9090
+      alertFilterRegexp: ^(KubeNodeNotReady|KubeNodeUnreachable|etcdMembersDown|etcdInsufficientMembers|etcdNoLeader|LonghornVolumeDegraded|LonghornVolumeFaulted|WordPressSiteDown|AppDown)$
+      alertFilterMatchOnly: true
+      alertFiringOnly: true
+      # 再起動の前後をノードのアノテーションに残す(kubectl describe nodeで追える)。
+      annotateNodes: true

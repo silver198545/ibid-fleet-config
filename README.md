@@ -90,6 +90,7 @@ WordPressの新規サイト作成・更新、自作アプリの新規展開・�
 | IPPool、TraefikのLoadBalancer化、Rancher chartValuesの注意 | [docs/manual-harvester-loadbalancer.md](docs/manual-harvester-loadbalancer.md) |
 | control-plane VMのディスクをSSDに限定(etcd遅延対策) | [docs/manual-harvester-etcd-ssd.md](docs/manual-harvester-etcd-ssd.md) |
 | ノードの時刻同期(chrony)とノードのUser Data | [docs/manual-node-ntp.md](docs/manual-node-ntp.md) |
+| ノードの計画的な再起動(kured。自動更新で入ったカーネルを決めた時間帯に1台ずつ有効にする) | [docs/manual-kured.md](docs/manual-kured.md) |
 | Rancher管理サーバのDocker版→K3s+Helm移行、アップグレード、Rancherのバックアップ | [docs/manual-rancher-migration.md](docs/manual-rancher-migration.md) |
 | Harvesterのアップグレード(v1.8.2 → v1.9.1。更新中はdev1・staging1を止める) | [docs/manual-harvester-upgrade.md](docs/manual-harvester-upgrade.md) |
 

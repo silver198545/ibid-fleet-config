@@ -143,7 +143,9 @@ pass/fail only, and scans run on the bastion, not in Actions. See `docs/manual-v
   chrony, anti-affinity, second NIC, chartValues).
 - **Guest nodes need `kernel.apparmor_restrict_unprivileged_unconfined = 0`** (`/etc/sysctl.d/99-ibid-apparmor-containers.conf`).
   From Ubuntu kernel 7.0.0-44, containers cannot signal their own processes otherwise (Bitnami MariaDB dies with
-  `kill: Permission denied`). Kernels arrive via unattended-upgrades and take effect on the next reboot. Applied to
+  `kill: Permission denied`). Kernels arrive via unattended-upgrades (kept on deliberately) and take effect on the next reboot; kured
+  (`envs/<env>/infra/kured/`, dev1 only so far) reboots nodes one at a time in a fixed window so new kernels hit dev1
+  first (`docs/manual-kured.md`). Applied to
   all three clusters (2026-12-04/06), not yet in the node-pool User Data. This relaxes a node-wide AppArmor hardening (unprivileged
   processes may `change_profile`, weakening the unprivileged-userns restriction); accepted because the nodes are
   Kubernetes-only VMs without interactive users. Read the impact and rationale in `docs/manual-node-ntp.md`
