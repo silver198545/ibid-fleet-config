@@ -319,14 +319,23 @@
 - 次の課題: stagingを対象にしたQAゲート(stagingで自動テストが通ったものだけ本番へ昇格できるようにする。
   テストは踏み台から実行し、結果をcommit statusとして昇格PRの必須チェックにする案)
 
-### 10. Harvester v1.9.1への更新 【2026-12-04(金)夕方に実施予定。期限: 2026-12-29(Harvester v1.8のEOM)】
+### 10. Harvester v1.9.1への更新 【済(2026-12-04)。残りは下の「残っていること」】
 
-- **手順**: [manual-harvester-upgrade.md](manual-harvester-upgrade.md)。更新の間はstaging1とdev1のVMを止め、prod1だけを動かす(下記のメモリの問題への対策)
+- **手順と記録**: [manual-harvester-upgrade.md](manual-harvester-upgrade.md)。更新の間はstaging1とdev1のVMを止め、prod1だけを動かした
+  (下記のメモリの問題への対策)。prod1は止めずに済んだ。途中で、ISOの取り込みのOOM、止めたVMのIPの変化(DHCP)、
+  ゲストのカーネル7.0.0-44とAppArmorの問題が起きた(記録の「起きたこと」)
+- **残っていること**:
+  - ノードプールのUser Dataに、同じsysctlを足す([manual-node-ntp.md](manual-node-ntp.md)の「AppArmorのsysctl」)。
+    User Dataを変えるとプールのVMが全て作り直されるので、次に作り直すときにまとめて入れる
+  - ゲストのカーネルの自動更新を、このまま続けるか、止めるかholdするかを決める。今回は、自動で入った
+    カーネルが、再起動で初めて効いた
+  - HarvesterのUIと外部Rancherへのログインを確かめる(3-7.)。UI拡張は2026-12-06に1.9.1へ上げた
+  - VMBackup `pre-hv191-*`を、1週間ほど問題が無ければ消す
 
 - **背景**: Harvester v1.8.xのEOMは2026-12-29(EOLは2027-12-29)。2026-12-03にRancherを2.15.3へ上げたため
-  ([manual-rancher-migration.md](manual-rancher-migration.md) 8.)、今は**Rancher 2.15とHarvester v1.8.2という、
-  サポートマトリクスに無い組み合わせ**になっている(v1.8に対応するのは2.14だけ、v1.9は2.15だけ)。
-  公式の順番は「Rancherを2.15へ上げてから、Harvesterをv1.8からv1.9へ直接上げる」なので、手順どおりの途中の状態。
+  ([manual-rancher-migration.md](manual-rancher-migration.md) 8.)、更新前は**Rancher 2.15とHarvester v1.8.2という、
+  サポートマトリクスに無い組み合わせ**だった(v1.8に対応するのは2.14だけ、v1.9は2.15だけ)。
+  公式の順番は「Rancherを2.15へ上げてから、Harvesterをv1.8からv1.9へ直接上げる」なので、手順どおりの途中の状態だった。
 - **2026-12-03に確認した前提条件**:
   - v1.9.0の重大な不具合(更新中にVMが強制停止される #11356、`cores×threads>1`のVMのライブマイグレーション失敗 #11615)は
     v1.9.1で修正済み。全VM(25台。2026-12-03の実数で、staging1は5台)が`cores×threads>1`(coresが4〜14)で#11615に該当するので、v1.9.0には上げないこと
@@ -402,7 +411,7 @@
   K3s(v1.35.4+k3s1)へ、server-url(`https://192.168.1.149`)とCAを変えずに移した(Rancher UIの停止は
   約10分、agentの再登録は不要)。rancher-backupで毎日03:00 JSTに14世代を保存。手順・記録・残作業
   (BaculaのFileSet変更、Docker版の後片付け)は[manual-rancher-migration.md](manual-rancher-migration.md)。
-  同日に2.14.2、2026-11-06に2.14.3、2026-12-03に2.15.3へ更新済み。続けてHarvesterをv1.9.1へ上げる(上記10.)。
+  同日に2.14.2、2026-11-06に2.14.3、2026-12-03に2.15.3へ更新済み。2026-12-04にHarvesterもv1.9.1へ上げた(上記10.)。
 
 ## 将来検討(急がない)
 

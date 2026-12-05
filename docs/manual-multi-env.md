@@ -114,6 +114,14 @@ wp-contentの実データは昇格せず、必要な場合は [manual-wordpress-
 | ディスク | 現在はdev1 30GB / prod1 40GB | 60GB |
 
 - `nfs-common`は`nfs-external`(wp-content)とLonghorn RWXのマウントに必要。
+- **DHCPの予約**: VMのIPは、dhcp1(kea、`/etc/kea/kea-dhcp4.conf`)のDHCPで決まる。リースは1時間なので、予約が無いと、
+  1時間以上止めたVMは別のIPで起動する。control-planeのIPが変わるとetcdが組めなくなる(2026-12-04にdev1で起きた。
+  [manual-harvester-upgrade.md](manual-harvester-upgrade.md)の実施記録)。作成したら、全VMの1枚目のNICのMACとIPを、
+  192.168.1.0/24のsubnetの`reservations`に足す。ノードの入れ替えでVMを作り直したときも、MACが変わるので直す。
+  subnetには`"match-client-id": false`が要る(VMは起動時にcloud-initとOSで別のclient-idを使うので、client-idで
+  リースを見分けると、予約のIPがOSの側に渡らない)。予約の内容はリポジトリには入れない
+- **AppArmorのsysctl**: カーネル7.0.0-44以降では、コンテナの中のシグナルが拒否される。User Dataに入るまでは、
+  作成後に全ノードへ入れる([manual-node-ntp.md](manual-node-ntp.md)の「AppArmorのsysctl」)
 - namespaceは`harvester-public`。
 
 ### 作成直後(Rancher local側)
