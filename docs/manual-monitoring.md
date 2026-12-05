@@ -85,6 +85,14 @@ kubectlの場合: `kubectl -n cattle-monitoring-system port-forward svc/rancher-
     enum値はdev1実機で 3=Completed を確認済み(0=New, 1=Pending, 2=InProgress,
     3=Completed, 4=Error, 5=Unknown)。
   - `LonghornDailyBackupStale`(warning): CronJob `backup-daily` の最終成功から26時間超。
+- **Longhornボリュームの健全性**(2026-12-06〜、devのみ。`longhorn_volume_robustness`をボリュームごとにmax):
+  - `LonghornVolumeDegraded`(info、Slackには流さない): degradedが1分続いた。ノードの再起動のたびに鳴るので通知はしない。
+    kuredはこれが鳴っている間は次のノードを再起動しない([manual-kured.md](manual-kured.md))
+  - `LonghornVolumeDegradedLong`(warning): degradedが2時間続いた(レプリカの作り直しが進んでいない)
+  - `LonghornVolumeFaulted`(critical): faulted(使えない状態)
+- **ノードの計画的な再起動**(2026-12-06〜、devのみ。[manual-kured.md](manual-kured.md)):
+  - `NodeRebootRequiredStale`(warning): `kured_reboot_required`が7日以上1のまま(kuredが再起動できていない)
+  - `NodeCordonedTooLong`(warning): ノードが1時間以上cordonのまま(kuredの再起動が途中で止まった、または手で戻し忘れ)
 
 ## アラートのテスト発報
 

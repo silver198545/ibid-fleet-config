@@ -123,6 +123,7 @@ runcmd:
 dev1を再起動したときに起きた([manual-harvester-upgrade.md](manual-harvester-upgrade.md)の実施記録)。
 
 カーネルは自動更新(unattended-upgrades)で入る。自動再起動は無効なので、次に再起動したときに初めて効く。
+再起動は、kuredで決めた時間帯に1台ずつ行う([manual-kured.md](manual-kured.md)。2026-12-06にdev1へ導入)。
 `/var/run/reboot-required`があれば、新しいカーネルが再起動待ちになっている。
 
 対処は、各ノードに次のファイルを置くこと(再起動しても残る)。2026-12-04にdev1とprod1、2026-12-06にstaging1の全ノードへ入れた。

@@ -1,6 +1,7 @@
 # ibid運用の独自アラートルール。
 # ノード障害・Pod異常等の汎用アラートはkube-prometheus-stack既定ルールが
-# カバーするため、ここには「WordPressサイト・自作アプリの死活」「Longhorn容量・バックアップ」のみ置く。
+# カバーするため、ここには「WordPressサイト・自作アプリの死活」「Longhornの容量・健全性・バックアップ」
+# 「ノードの計画的な再起動(kured)」のみ置く。
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -101,6 +102,55 @@ spec:
             severity: critical
           annotations:
             summary: 'Longhornノード {{ $labels.node }} のストレージ使用率が90%を超えています({{ $value | humanizePercentage }})'
+
+    - name: longhorn.health
+      rules:
+        # longhorn_volume_robustness: 0=unknown(detached等), 1=healthy, 2=degraded, 3=faulted。
+        # 各ノードのlonghorn-managerが同じボリュームを報告し、エンジンの無いノードは0を返すのでmaxを取る
+        # (dev1実機で確認、2026-12-06)。
+        # Degradedはノードの再起動のたびに、レプリカの作り直しが終わるまで(10〜20分)鳴る。kuredはこれが
+        # 鳴っている間は次のノードを再起動しない(docs/manual-kured.md)。Slackには流さないためinfo。
+        - alert: LonghornVolumeDegraded
+          expr: max by (volume, pvc, pvc_namespace) (longhorn_volume_robustness) == 2
+          for: 1m
+          labels:
+            severity: info
+          annotations:
+            summary: 'Longhornボリューム {{ $labels.pvc_namespace }}/{{ $labels.pvc }} がdegradedです'
+        - alert: LonghornVolumeDegradedLong
+          expr: max by (volume, pvc, pvc_namespace) (longhorn_volume_robustness) == 2
+          for: 2h
+          labels:
+            severity: warning
+          annotations:
+            summary: 'Longhornボリューム {{ $labels.pvc_namespace }}/{{ $labels.pvc }} が2時間以上degradedのままです(レプリカの作り直しが進んでいない)'
+        - alert: LonghornVolumeFaulted
+          expr: max by (volume, pvc, pvc_namespace) (longhorn_volume_robustness) == 3
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: 'Longhornボリューム {{ $labels.pvc_namespace }}/{{ $labels.pvc }} がfaulted(使えない状態)です'
+
+    - name: node.reboot
+      rules:
+        # kuredが計画的に再起動する(docs/manual-kured.md)。再起動待ちが7日以上残るのは、
+        # 止める条件のアラートが鳴り続けている・ロックが外れていない等で、kuredが進めていないということ。
+        - alert: NodeRebootRequiredStale
+          expr: max by (node) (kured_reboot_required) == 1
+          for: 7d
+          labels:
+            severity: warning
+          annotations:
+            summary: 'ノード {{ $labels.node }} が7日以上再起動待ちのままです(kuredが再起動できていない)'
+        # kuredの再起動が途中で止まった(drain後に戻らない等)ことに気づくため。手でcordonしたときも鳴る。
+        - alert: NodeCordonedTooLong
+          expr: max by (node) (kube_node_spec_unschedulable) == 1
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: 'ノード {{ $labels.node }} が1時間以上cordon(Pod受け付け停止)のままです'
 
     - name: longhorn.backup
       rules:
