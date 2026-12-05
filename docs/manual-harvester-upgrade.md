@@ -264,6 +264,27 @@ $P1 get nodes
 2. Harvester UI拡張を1.9系へ上げる。Rancher UIで、local > Apps > Repositories > `harvester` > ⋮ > Refresh を選び、
    Extensions > Harvester > Updateで1.9系を選ぶ。
    `kubectl --context local get uiplugins -A`で`harvester`が1.9.xになったことを確認する。
+   更新が`Apply failed with 6 conflicts: conflicts with "backup-restore-operator"`で失敗するときは、UIPluginが
+   Rancherの移行(2026-10-13のバックアップからの復元)のときの持ち主の記録を持ったままになっている。HelmはServer-Side Applyで
+   書くので、そこでぶつかる。持ち主の記録を、Helm(`helm`)だけにすれば通る(2026-12-06に実施)。
+   1. 6か所の今の値を、`--field-manager=helm`で書き直す(値は変えない。下のスクリプト)
+   2. `managedFields`から`helm`以外の記録を消す(値が同じだと共同所有になって、まだぶつかるため)
+   3. UIからもう一度Updateする
+   ```bash
+   kubectl --context local -n cattle-ui-plugin-system get uiplugin harvester -o json | python3 -c '
+   import json,sys
+   d=json.load(sys.stdin); l=d["metadata"]["labels"]; p=d["spec"]["plugin"]
+   print(json.dumps({"apiVersion":"catalog.cattle.io/v1","kind":"UIPlugin",
+     "metadata":{"name":"harvester","namespace":"cattle-ui-plugin-system",
+       "labels":{k:l[k] for k in ("app.kubernetes.io/version","helm.sh/chart")}},
+     "spec":{"plugin":{"compressedEndpoint":p["compressedEndpoint"],"endpoint":p["endpoint"],"version":p["version"],
+       "metadata":{"catalog.cattle.io/rancher-version":p["metadata"]["catalog.cattle.io/rancher-version"]}}}}))' > own.json
+   kubectl --context local apply --server-side --force-conflicts --field-manager=helm -f own.json
+   kubectl --context local -n cattle-ui-plugin-system get uiplugin harvester -o json --show-managed-fields | python3 -c '
+   import json,sys
+   print(json.dumps({"metadata":{"managedFields":[m for m in json.load(sys.stdin)["metadata"]["managedFields"] if m["manager"]=="helm"]}}))' > mf.json
+   kubectl --context local -n cattle-ui-plugin-system patch uiplugin harvester --type=merge --patch-file=mf.json
+   ```
 3. dev1とstaging1を起動する。dev1はcontrol-planeを先に起動し、Readyになってからworkerを起動する。
    ```bash
    start() { $HV -n harvester-public patch vm "$1" --type=merge -p '{"spec":{"runStrategy":"RerunOnFailure"}}'; }
@@ -337,6 +358,7 @@ WordPressとMariaDBのPodは1回も再起動しなかった。予定していな
 | 16:43〜16:53 | dev1のcontrol-planeとworker、staging1が元のIPで起動。4クラスタともActive |
 | 17:00〜17:48 | dev1のPodが大量に起動できなかった。原因はゲストのカーネル(起きたこと3)。sysctlを入れて、17:48に60/60 |
 | 同日夕方 | prod1の全10台にも、同じsysctlを先に入れた(Podへの影響は無し) |
+| 12-06 | staging1の5台にもsysctlを入れた。Harvester UI拡張を1.9.1へ上げた(UIPluginの持ち主の記録の衝突を直してから。3-7.) |
 
 #### 起きたこと
 
