@@ -325,7 +325,6 @@
   (下記のメモリの問題への対策)。prod1は止めずに済んだ。途中で、ISOの取り込みのOOM、止めたVMのIPの変化(DHCP)、
   ゲストのカーネル7.0.0-44とAppArmorの問題が起きた(記録の「起きたこと」)
 - **残っていること**:
-  - staging1のノードに、AppArmorのsysctl(`/etc/sysctl.d/99-ibid-apparmor-containers.conf`)を入れる。dev1とprod1は2026-12-04に入れた
   - ノードプールのUser Dataに、同じsysctlを足す([manual-node-ntp.md](manual-node-ntp.md)の「AppArmorのsysctl」)。
     User Dataを変えるとプールのVMが全て作り直されるので、次に作り直すときにまとめて入れる
   - ゲストのカーネルの自動更新を、このまま続けるか、止めるかholdするかを決める。今回は、自動で入った

@@ -361,7 +361,7 @@ WordPressとMariaDBのPodは1回も再起動しなかった。予定していな
    - `/etc/sysctl.d/99-ibid-apparmor-containers.conf`に`kernel.apparmor_restrict_unprivileged_unconfined = 0`を置いて直った。
      ノードの手順は[manual-node-ntp.md](manual-node-ntp.md)の「AppArmorのsysctl」
    - prod1は、全10台に7.0.0-44が入っていて、再起動待ちだった(`/var/run/reboot-required`)。再起動すると本番が
-     同じように止まるので、先に全10台へ入れた。staging1はまだ入れていない(kubeconfigの取り直し待ち)
+     同じように止まるので、先に全10台へ入れた。staging1(5台とも7.0.0-44)には2026-12-06に入れた
    - 1台(dev1-pool2-8rgnb)は、起動直後にPodが集中してコンテナの作成が固まった。cordonしてPodを消し、VMを再起動した
 
 #### 次の更新で気をつけること
