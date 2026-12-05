@@ -113,6 +113,46 @@ runcmd:
   1回にまとめる([manual-harvester-etcd-ssd.md](manual-harvester-etcd-ssd.md)の「恒久対策」と
   「既存クラスタに入れる場合の注意」)。
 
+## AppArmorのsysctl(2026-12-04〜)
+
+ゲストのUbuntuのカーネル7.0.0-44以降では、`kernel.apparmor_restrict_unprivileged_unconfined`が`1`なので、
+コンテナを起動するときのAppArmorの切り替えが「重ね掛け」になる(dmesgに
+`change_profile unprivileged unconfined converted to stacking`)。その結果、同じコンテナの中で、プロセスが別の
+プロセスにシグナルを送れなくなる(`apparmor="DENIED" operation="signal"`)。Bitnami MariaDBは起動スクリプトが
+`kill: Permission denied`で落ち、ElasticsearchなどもCrashLoopBackOffになる。2026-12-04に、Harvesterの更新で
+dev1を再起動したときに起きた([manual-harvester-upgrade.md](manual-harvester-upgrade.md)の実施記録)。
+
+カーネルは自動更新(unattended-upgrades)で入る。自動再起動は無効なので、次に再起動したときに初めて効く。
+`/var/run/reboot-required`があれば、新しいカーネルが再起動待ちになっている。
+
+対処は、各ノードに次のファイルを置くこと(再起動しても残る)。2026-12-04にdev1とprod1の全ノードへ入れた。
+staging1はまだ入れていない。
+
+```
+# /etc/sysctl.d/99-ibid-apparmor-containers.conf
+kernel.apparmor_restrict_unprivileged_unconfined = 0
+```
+
+ノードにSSHできないときは、`kubectl debug`で入れる(`<node>`を書き換える)。
+
+```bash
+kubectl debug node/<node> --profile=sysadmin --image=docker.io/library/busybox:1.36 -- chroot /host sh -c \
+  'echo "kernel.apparmor_restrict_unprivileged_unconfined = 0" > /etc/sysctl.d/99-ibid-apparmor-containers.conf && sysctl -p /etc/sysctl.d/99-ibid-apparmor-containers.conf'
+```
+
+- 今動いているコンテナには影響しない(効くのは、新しくコンテナを起動するときだけ)。prod1に入れたときも、
+  Podの状態と再起動回数は変わらなかった。
+- コンテナには、containerdのAppArmorプロファイル(`cri-containerd.apparmor.d`)がそのまま掛かる。この制限は、特権の
+  無いプロセスがAppArmorの制限なしへ移るのを防ぐ、主にデスクトップ向けのもの。
+- 新しく作られるVMにも入るよう、User Dataにも足す。下を「恒久対策」のUser Dataの`write_files`に加える。
+  User Dataを変えるとプールのVMが全て作り直されるので、次に作り直す機会にまとめて入れる(2026-12-04時点で未反映)。
+
+  ```yaml
+    - path: /etc/sysctl.d/99-ibid-apparmor-containers.conf
+      content: |
+        kernel.apparmor_restrict_unprivileged_unconfined = 0
+  ```
+
 ## 実施記録
 
 | 日付 | クラスタ | 対象 | 補正前のずれ(分かったもの) |

@@ -141,6 +141,12 @@ pass/fail only, and scans run on the bastion, not in Actions. See `docs/manual-v
   Baked into the node-pool User Data (`docs/manual-node-ntp.md`). New/recreated clusters follow the
   checklist in `docs/manual-multi-env.md` 「2. クラスタの新規作成」 (SSD image for control-plane,
   chrony, anti-affinity, second NIC, chartValues).
+- **Guest nodes need `kernel.apparmor_restrict_unprivileged_unconfined = 0`** (`/etc/sysctl.d/99-ibid-apparmor-containers.conf`).
+  From Ubuntu kernel 7.0.0-44, containers cannot signal their own processes otherwise (Bitnami MariaDB dies with
+  `kill: Permission denied`). Kernels arrive via unattended-upgrades and take effect on the next reboot. Applied to
+  dev1/prod1 on 2026-12-04, not yet in the node-pool User Data (`docs/manual-node-ntp.md`). Guest VM IPs come from
+  DHCP (kea on dhcp1) with per-MAC reservations; recreated VMs get new MACs and need new reservations
+  (`docs/manual-multi-env.md`).
 - **WordPress pods cannot reach `134.160.65.0/24` (the old public servers and SMTP) in any environment** —
   a temporary Calico `GlobalNetworkPolicy` (`envs/<env>/infra/egress-deny/`, since 2026-11-10) until operation
   on this platform is finalized. As a known side effect, production wp-cron (loopback via the public URL) and
