@@ -141,16 +141,34 @@ kubectl debug node/<node> --profile=sysadmin --image=docker.io/library/busybox:1
 
 - 今動いているコンテナには影響しない(効くのは、新しくコンテナを起動するときだけ)。prod1に入れたときも、
   Podの状態と再起動回数は変わらなかった。
-- コンテナには、containerdのAppArmorプロファイル(`cri-containerd.apparmor.d`)がそのまま掛かる。この制限は、特権の
-  無いプロセスがAppArmorの制限なしへ移るのを防ぐ、主にデスクトップ向けのもの。
-- 新しく作られるVMにも入るよう、User Dataにも足す。下を「恒久対策」のUser Dataの`write_files`に加える。
+- **セキュリティへの影響**: この値はノード全体に効く。`0`にすると、AppArmorに縛られていない非特権のプロセスが、
+  `change_profile`(`aa-exec`など)で任意のプロファイルへ移れるようになる。Ubuntuは、非特権のユーザー名前空間の作成を
+  制限している(`kernel.apparmor_restrict_unprivileged_userns = 1`。この値は変えない)。この制限は、ユーザー名前空間を
+  許すプロファイルへ移ると、すり抜けられる。つまり、`0`にすると、非特権のユーザー名前空間を使うカーネルの
+  脆弱性の悪用への守りが一部弱まる。
+- **それでも許容する理由**:
+  - このノード群は、Kubernetes専用のVMで、対話的に使う一般ユーザーがいない(入るのは管理者だけ、という運用が前提)
+  - ワークロードは全部コンテナで動き、コンテナにはcontainerdのAppArmorプロファイル(`cri-containerd.apparmor.d`)が
+    そのまま掛かる。緩むのは、AppArmorに縛られていない(unconfinedの)非特権プロセスについての制限なので、
+    コンテナの中のプロセスは対象にならない
+  - この制限は、主に、ノードに一般ユーザーがいる環境(デスクトップや共用サーバー)を守るためのもの
+  - 入れないと、Bitnami MariaDBなど、コンテナの中でシグナルを使うワークロードが動かない
+  - 前提が変わったら見直す。たとえば、ノードに一般ユーザーを入れる場合や、containerdがこの制限に対応した場合
+- 新しく作られるVMにも入るよう、User Dataにも足す。「恒久対策」のUser Dataに、次の2つを加える。
   User Dataを変えるとプールのVMが全て作り直されるので、次に作り直す機会にまとめて入れる(2026-12-04時点で未反映)。
+  - `write_files`にファイルを足す:
 
-  ```yaml
-    - path: /etc/sysctl.d/99-ibid-apparmor-containers.conf
-      content: |
-        kernel.apparmor_restrict_unprivileged_unconfined = 0
-  ```
+    ```yaml
+      - path: /etc/sysctl.d/99-ibid-apparmor-containers.conf
+        content: |
+          kernel.apparmor_restrict_unprivileged_unconfined = 0
+    ```
+  - `runcmd`の先頭で、その場で反映させる。cloud-initの`write_files`は`systemd-sysctl`の後に動くので、
+    ファイルを置いただけでは、最初の起動では値が`1`のまま。2回目以降の起動では`systemd-sysctl`が読む:
+
+    ```yaml
+      - [sysctl, -p, /etc/sysctl.d/99-ibid-apparmor-containers.conf]
+    ```
 
 ## 実施記録
 
