@@ -14,6 +14,14 @@
 # 稼働実績があり、K8sでのプロセス並列化もPM2のclusterモードではなくDeploymentの
 # replicasで行う方針にしている。
 #
+# 実行イメージにはビルド結果の .output/ だけを入れ、Nitroのサーバーを node で直接起動する
+# (2.0.0-r10、2026-12-07〜。暫定対応): アプリの package.json が開発用のパッケージを
+# dependencies に入れており npm prune --omit=dev でも落ちないため、node_modules ごと入れると
+# 実行時に使わないパッケージまでイメージに入り、週次の脆弱性チェックの対象になる。
+# .output/ はnode-serverプリセットで自己完結しており(必要な依存は .output/server/node_modules)、
+# `nuxt start` も中身は `node .output/server/index.mjs` と同じ(.output/nitro.json の preview)。
+# アプリ側で依存が整理されたら、この方式のままでよいか見直す。
+#
 # 全リクエストが "Nuxt I18n server context has not been set up yet" で
 # 500になる問題の根本原因はアプリ側で特定済み: package.json固定の
 # @nuxtjs/i18n@^10.3.0(2026-05-19付のバージョンアップコミットで導入)が
@@ -45,19 +53,15 @@ RUN npm install @nuxtjs/i18n@8.5.6
 # ビルドスクリプトがNODE_OPTIONS=--max_old_space_size=8192を指定している
 # (Viteビルドがメモリを要求するため)。
 RUN npm run build
-# 実行時に不要なdevDependencies(histoire/typescript/vue-tsc等)を落とす。
-# nuxt自体はdependencies側なので残る。
-RUN npm prune --omit=dev
 
 FROM node:26.12.1-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
-# nuxt startが待ち受けるホスト/ポート。Service/Deploymentからの到達性のため明示する。
+# Nitroのサーバーが待ち受けるホスト/ポート。Service/Deploymentからの到達性のため明示する。
 ENV HOST=0.0.0.0
 ENV PORT=3000
-COPY --from=build --chown=node:node /app ./
+# ビルド結果だけを入れる(ソース・.git・node_modules は入れない。冒頭のコメント参照)。
+COPY --from=build --chown=node:node /app/.output ./.output
 USER node
 EXPOSE 3000
-# 実サーバーのPM2設定(script: node_modules/nuxt/bin/nuxt.mjs, args: start)と
-# 同じ起動方式に合わせる。
-CMD ["node_modules/.bin/nuxt", "start"]
+CMD ["node", ".output/server/index.mjs"]

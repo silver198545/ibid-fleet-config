@@ -192,16 +192,20 @@ devとproductionで同じNFSディレクトリを共有しているためコピ�
   暫定対応をしている。**アプリ側でこの修正がコミットされたら、Dockerfileの
   `RUN npm install @nuxtjs/i18n@8.5.6`を削除し、SRC_REFをそのコミットへ更新すること。**
 - **静的生成ではなくSSR(常駐Nodeサーバー)方式**。`npm run build`で`.output/`が
-  生成され、実サーバーと同じ`nuxt start`(`node_modules/.bin/nuxt start`)で
-  起動する(`images/brc-advanced-search/Dockerfile`)。`npm prune --omit=dev`で
-  実行時に不要なdevDependenciesのみ落とし、`node_modules`自体は保持する
-  (Nitro standaloneの`.output`のみを直接起動する方式ではない)。
+  生成される。2.0.0-r10(2026-12-07)からは、実行イメージに`.output/`だけを入れて
+  `node .output/server/index.mjs`で起動する(`images/brc-advanced-search/Dockerfile`)。
+  `.output/`はnode-serverプリセットで自己完結していて、`nuxt start`も中身は同じコマンド。
+  それまでは実サーバーに合わせて`nuxt start`+`node_modules`込みで動かしていたが、
+  アプリが開発用のパッケージを`dependencies`に入れているため`npm prune --omit=dev`でも
+  落ちず、実行時に使わないパッケージまでイメージに入っていた(暫定対応。
+  アプリ側には依存の整理を依頼する)。
+  r9と同じソースで、ページ・JS・404の応答が元の方式と同じになることを確かめてある。
   ビルドスクリプトが`NODE_OPTIONS=--max_old_space_size=8192`を指定しているため、
   CIランナーのメモリ不足でビルドが落ちる場合は要調整。
 - PM2の`cluster`モード(1ホスト内で複数プロセス)に相当する並列化は、
   K8sではDeploymentの`replicas`で行う(PM2はプロセス監視・自動再起動も担うが、
   K8sではkubeletがその役割を担うため、コンテナ内にPM2を入れる必要はない)。
-- Nitro(nuxt start)はデフォルトで`0.0.0.0:3000`を待ち受けるが、`HOST`/`PORT`
+- Nitroのサーバーはデフォルトで`0.0.0.0:3000`を待ち受けるが、`HOST`/`PORT`
   環境変数で明示している。Service/Deploymentの`containerPort`/`targetPort`は3000。
 - アプリ側`nuxt.config.ts`の`app.baseURL`が`NODE_ENV=production`時に`/advanced`固定
   (開発時は`/work3/advanced`)。ベアの`/`へのアクセスはアプリ側で自動リダイレクトされない
