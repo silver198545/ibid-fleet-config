@@ -23,7 +23,11 @@
 # bullseye(glibc 2.31)からbookwormへ変更(0.4.0rで管理画面機能が入った際):
 # アプリがpackage.jsonでnode>=22を要求するようになり、better-sqlite3の
 # prebuildバイナリもglibc 2.33以上を要求するため、bullseyeではERR_DLOPEN_FAILEDになる。
-FROM node:22-bookworm AS build
+#
+# Node.js 22から24へ変更(0.9.0-r11、2026-12-07): 22は2027-04-30でサポート終了になるため。
+# 実行時の npm run start がベースイメージ同梱のnpmを使うので、npm自体の依存もベースイメージの
+# 版で決まる(週次の脆弱性チェックで指摘されたらベースイメージを上げる)。
+FROM node:24-bookworm AS build
 
 WORKDIR /app
 COPY app/ .
@@ -47,7 +51,7 @@ RUN npm run build
 # 実行時に不要なdevDependencies(eslint/typescript等)を落とす。
 RUN npm prune --omit=dev
 
-FROM node:22-bookworm-slim
+FROM node:24-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
 # next startが待ち受けるポート。Service/Deploymentからの到達性のため明示する。
