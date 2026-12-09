@@ -19,6 +19,8 @@
 #      出力し続けて、無出力による切断を防ぐ)
 # という2段構えにしている。転送が終わるまで既存のwp-content/DBには手を付けないので、
 # 転送中に失敗してもサイトは元のまま残る。
+# DBのインポート中はWordPressのDeploymentを0台にし、終わったら(失敗しても)元の台数に戻す。
+# 動いているWordPressがインポート途中のテーブルへ書き込み、重複でインポートが止まるのを防ぐため。
 #
 # 自動化しない(できない)手順 — 実行前後に必ず docs/manual-wordpress-restore.md を確認すること:
 #   - 手順1: 復元先の現状のバックアップ取得(実行前に必ず取る。DBダンプ + wp-contentのtar)
@@ -149,8 +151,26 @@ if kexec_wp test -e "$WP_ROOT/wp-content.orig" 2>/dev/null; then
 fi
 
 WORKDIR="$(mktemp -d)"
-trap 'rm -rf "$WORKDIR"' EXIT
 chmod 700 "$WORKDIR"
+
+# DBのインポート中はWordPressのDeploymentを0台にする(手順5)。途中で失敗しても元の台数に戻す
+WP_DEPLOY="wordpress-$SITE"
+WP_REPLICAS=""
+scale_wordpress_back() {
+  [[ -n "$WP_REPLICAS" ]] || return 0
+  echo "WordPressのDeployment($WP_DEPLOY)を ${WP_REPLICAS} 台に戻します..." >&2
+  kubectl -n "$NAMESPACE" scale "deploy/$WP_DEPLOY" --replicas="$WP_REPLICAS" >&2 || {
+    echo "エラー: 台数を戻せませんでした。手で戻してください:" >&2
+    echo "  kubectl -n $NAMESPACE scale deploy/$WP_DEPLOY --replicas=$WP_REPLICAS" >&2
+    return 1
+  }
+  WP_REPLICAS=""
+}
+cleanup() {
+  scale_wordpress_back || true
+  rm -rf "$WORKDIR"
+}
+trap cleanup EXIT
 
 # --- ヘルパー ---
 
@@ -322,6 +342,32 @@ kexec_wp test -d "$WP_ROOT/wp-content"
 echo "wp-content の復元が完了しました。" >&2
 
 # --- 手順5: DBの復元 ---
+# WordPressを動かしたままDBを作り直すと、空のテーブルができてからダンプの行が入るまでの間に、
+# 動いているWordPress(probe・wp-cron)がtransient等の行を先に書き、ダンプの同じ行が
+# 「Duplicate entry ... for key 'option_name'」で入らずにインポートが止まることがある
+# (2026-12-09、staging-start mgen-en)。インポートの間だけWordPressを0台にする。
+# (Fleetのバンドルは correctDrift を使っていないため、台数を変えても戻されない)
+WP_REPLICAS="$(kubectl -n "$NAMESPACE" get "deploy/$WP_DEPLOY" -o jsonpath='{.spec.replicas}')"
+WP_SELECTOR="$(kubectl -n "$NAMESPACE" get "deploy/$WP_DEPLOY" \
+  -o go-template='{{range $k, $v := .spec.selector.matchLabels}}{{$k}}={{$v}},{{end}}')"
+WP_SELECTOR="${WP_SELECTOR%,}"
+echo "DBのインポート中はWordPressを止めます(${WP_DEPLOY}: ${WP_REPLICAS} 台 → 0 台)..." >&2
+kubectl -n "$NAMESPACE" scale "deploy/$WP_DEPLOY" --replicas=0 >&2
+# 終了処理中(Terminating)のPodもRunningのまま数えるので、すべて消えるまで待つ
+# (kubectlが失敗したとき(RancherのBad Gateway等)の空の出力を「Podが無い」と取り違えない)
+for ((secs = 0; ; secs += 5)); do
+  if wp_pods="$(kubectl -n "$NAMESPACE" get pods -l "$WP_SELECTOR" --no-headers \
+    --field-selector=status.phase!=Succeeded,status.phase!=Failed 2>/dev/null)" \
+    && [[ -z "$wp_pods" ]]; then
+    break
+  fi
+  if ((secs >= 300)); then
+    echo "エラー: WordPressのPodが5分たっても止まりません(DBにはまだ手を付けていません)。" >&2
+    exit 1
+  fi
+  sleep 5
+done
+
 echo "DB($DB_NAME)を初期化してダンプをインポートします..." >&2
 ROOTPW="$(kubectl -n "$NAMESPACE" get secret "$MARIADB_SECRET" \
   -o jsonpath='{.data.mariadb-root-password}' | base64 -d)"
@@ -340,6 +386,13 @@ exec_with_heartbeat "$DB_POD" mariadb \
 
 echo "インポート後のテーブル一覧:" >&2
 kexec_db env MYSQL_PWD="$ROOTPW" mysql -u root "$DB_NAME" -e "SHOW TABLES;" >&2
+
+scale_wordpress_back
+kubectl -n "$NAMESPACE" rollout status "deploy/$WP_DEPLOY" --timeout=10m >&2
+# 案内に出すPod名を、動き出したPodのものにする
+WP_POD="$(kubectl -n "$NAMESPACE" get pods -l "$WP_SELECTOR" \
+  --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+WP_POD="${WP_POD:-<wordpressのPod>}"
 
 # --- 残りの手動手順の案内 ---
 SITEURL="$(kexec_db env MYSQL_PWD="$ROOTPW" mysql -u root "$DB_NAME" -N \

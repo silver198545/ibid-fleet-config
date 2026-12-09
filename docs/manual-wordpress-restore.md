@@ -214,6 +214,13 @@ kubectl -n "wordpress-$SITE" exec <wordpress-pod> -- rm -rf /bitnami/wordpress/w
 kubectl -n "wordpress-$SITE" get pods -l app.kubernetes.io/name=mariadb
 ROOTPW=$(kubectl -n "wordpress-$SITE" get secret "wordpress-$SITE-mariadb-credentials" -o jsonpath='{.data.mariadb-root-password}' | base64 -d)
 
+# インポートの間はWordPressを止める(動いているWordPressがインポート途中のテーブルへ
+# transient等を書き込み、ダンプの同じ行が「Duplicate entry ... for key 'option_name'」で
+# 入らずにインポートが止まることがあるため。2026-12-09に発生)。元の台数を控えておく
+kubectl -n "wordpress-$SITE" get deploy "wordpress-$SITE" -o jsonpath='{.spec.replicas}'; echo
+kubectl -n "wordpress-$SITE" scale deploy "wordpress-$SITE" --replicas=0
+kubectl -n "wordpress-$SITE" get pods -l app.kubernetes.io/name=wordpress   # wordpressのPod(plugin-syncのCompletedを除く)が消えるまで待つ
+
 # 初期データを消してクリーンな状態にする
 kubectl -n "wordpress-$SITE" exec <mariadb-pod> -- bash -c "mysql -u root -p'$ROOTPW' -e \"DROP DATABASE IF EXISTS bitnami_wordpress; CREATE DATABASE bitnami_wordpress CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL PRIVILEGES ON bitnami_wordpress.* TO 'bn_wordpress'@'%'; FLUSH PRIVILEGES;\""
 
@@ -226,6 +233,10 @@ kubectl -n "wordpress-$SITE" exec <mariadb-pod> -- bash -c "mysql -u root -p'$RO
 
 # 後片付け
 kubectl -n "wordpress-$SITE" exec <mariadb-pod> -- rm /tmp/backup.dump
+
+# WordPressを元の台数に戻す
+kubectl -n "wordpress-$SITE" scale deploy "wordpress-$SITE" --replicas=<控えた台数>
+kubectl -n "wordpress-$SITE" rollout status deploy "wordpress-$SITE"
 ```
 
 （`mysql -u root -p'<パスワード>' ... < ファイル` の形は、`kubectl exec`単体では
