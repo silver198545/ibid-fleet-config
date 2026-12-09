@@ -7,7 +7,8 @@ keepResources: true
 
 helm:
   releaseName: longhorn-crd
-  chart: longhorn-crd
-  repo: https://charts.rancher.io
+  # charts.rancher.io のindexは取得先がOCI(タグは版の+を_にしたもの)で、Fleet v0.16はそのURLだと
+  # 「chart reference and version mismatch」で失敗する。OCIを直接指定する(版は+のまま。Helmが_に読み替える)
+  chart: oci://registry.suse.com/rancher/catalog/longhorn-crd
   version: 109.3.1+up1.11.2
   values: {}
