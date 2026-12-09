@@ -38,8 +38,9 @@ helm:
   # Rancher UI(クラスタ→Monitoring)のGrafanaプロキシ等がこのリリース名を
   # 前提にするため rancher-monitoring 固定。
   releaseName: rancher-monitoring
-  chart: rancher-monitoring
-  repo: https://charts.rancher.io
+  # charts.rancher.io のindexは取得先がOCI(タグは版の+を_にしたもの)で、Fleet v0.16はそのURLだと
+  # 「chart reference and version mismatch」で失敗する。OCIを直接指定する(版は+のまま。Helmが_に読み替える)
+  chart: oci://registry.suse.com/rancher/catalog/rancher-monitoring
   version: 109.0.3+up80.9.1-rancher.14
   # pre-upgrade hook(rancher-monitoring-admission-create Job)がクラスタの
   # 負荷状況によっては既定タイムアウトに間に合わず、Job自体は数十秒後に
