@@ -45,6 +45,7 @@ kubectl --context local -n fleet-default get bundles | grep <名前>     # 右�
 | `PASSWORDS ERROR` | MariaDBのパスワードとSecretが合っていない。[manual-wordpress.md](../manual-wordpress.md)「1.」のパスワード変更の注意 |
 | `field is immutable`(Job) | チャートのJob定義を変えたのに名前が変わっていない。`templates/plugin-sync-job.yaml` の `$jobRev` を上げてチャートを再公開 |
 | GitRepo 自体がエラー(`authentication required` 等) | Fleetがリポジトリを読めない。下の「GitHubのトークンの期限切れ」 |
+| GitRepo が `Stalled`、`chart reference and version mismatch: X+Y is not X_Y` | `repo:` で指定したチャートリポジトリのindexが、取得先をOCI(タグは版の`+`を`_`にしたもの)にしていて、Fleetがそれを扱えない。1つのバンドルで失敗するとそのGitRepoの全バンドルが更新されなくなる。`chart: oci://<レジストリ>/<チャート>` で直接指定し、`repo:` を消す(版は`+`のまま)。2026-12-09に `charts.rancher.io` のLonghorn・rancher-monitoringで発生(Fleet v0.16.3。Fleetの再起動でindexを読み直して表面化した)。状態は `kubectl --context local -n fleet-default get gitrepo -o jsonpath='{range .items[*]}{.metadata.name}: {.status.conditions[?(@.type=="Stalled")].message}{"\n"}{end}'` |
 
 ## WordPressのPodが再起動を繰り返す
 
