@@ -156,15 +156,23 @@ chmod 700 "$WORKDIR"
 # DBのインポート中はWordPressのDeploymentを0台にする(手順5)。途中で失敗しても元の台数に戻す
 WP_DEPLOY="wordpress-$SITE"
 WP_REPLICAS=""
+# Rancherが一時的に応答しない(Bad Gateway。踏み台=Rancherホストのディスクが詰まると起きる)ことが
+# あるため、戻すのは数回試す(2026-12-09、staging-start epd で0台のまま残った)
 scale_wordpress_back() {
+  local attempt
   [[ -n "$WP_REPLICAS" ]] || return 0
   echo "WordPressのDeployment($WP_DEPLOY)を ${WP_REPLICAS} 台に戻します..." >&2
-  kubectl -n "$NAMESPACE" scale "deploy/$WP_DEPLOY" --replicas="$WP_REPLICAS" >&2 || {
-    echo "エラー: 台数を戻せませんでした。手で戻してください:" >&2
-    echo "  kubectl -n $NAMESPACE scale deploy/$WP_DEPLOY --replicas=$WP_REPLICAS" >&2
-    return 1
-  }
-  WP_REPLICAS=""
+  for attempt in 1 2 3 4 5 6; do
+    if kubectl -n "$NAMESPACE" scale "deploy/$WP_DEPLOY" --replicas="$WP_REPLICAS" >&2; then
+      WP_REPLICAS=""
+      return 0
+    fi
+    echo "  台数を戻せませんでした(試行 $attempt/6)。20秒後に再試行します..." >&2
+    sleep 20
+  done
+  echo "エラー: 台数を戻せませんでした。手で戻してください:" >&2
+  echo "  kubectl -n $NAMESPACE scale deploy/$WP_DEPLOY --replicas=$WP_REPLICAS" >&2
+  return 1
 }
 cleanup() {
   scale_wordpress_back || true
